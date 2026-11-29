@@ -93,8 +93,12 @@ public final class MediaAutoRestoreService extends Service {
             connectionStabilized = true;
             Log.i(TAG, "AA connection stable for " + INITIAL_SETTLE_MS
                     + " ms; phone-side media recovery may begin (no headless display)");
-            if (TextUtils.isEmpty(expectedPackage)) finishMediaRecovery("no_real_media_checkpoint");
-            else handler.post(restoreAttempt);
+            if (TextUtils.isEmpty(expectedPackage)) {
+                finishMediaRecovery("no_real_media_checkpoint");
+            } else {
+                beginRestoreDeadline();
+                handler.post(restoreAttempt);
+            }
         }
     };
 
@@ -293,14 +297,16 @@ public final class MediaAutoRestoreService extends Service {
         }
     }
 
+    private void beginRestoreDeadline() {
+        if (restoreStartedAt != 0L || mediaRecoveryFinished) return;
+        restoreStartedAt = SystemClock.elapsedRealtime();
+        handler.removeCallbacks(restoreDeadline);
+        handler.postDelayed(restoreDeadline, RESTORE_DEADLINE_MS);
+        Log.i(TAG, "MEDIA_RESTORE_TIMER_STARTED maxMs=" + RESTORE_DEADLINE_MS
+                + "; source=" + expectedPackage + "; startsAt=restore_phase_entry");
+    }
+
     private void launchSourceAppOnPhone() {
-        if (restoreStartedAt == 0L) {
-            restoreStartedAt = SystemClock.elapsedRealtime();
-            handler.removeCallbacks(restoreDeadline);
-            handler.postDelayed(restoreDeadline, RESTORE_DEADLINE_MS);
-            Log.i(TAG, "MEDIA_RESTORE_TIMER_STARTED maxMs=" + RESTORE_DEADLINE_MS
-                    + "; source=" + expectedPackage);
-        }
         if (launchAttempts >= MAX_LAUNCH_ATTEMPTS) {
             Log.e(TAG, "Phone source launch exhausted retries for " + expectedPackage);
             finishMediaRecovery("source_launch_retries_exhausted");
