@@ -31,6 +31,8 @@ public final class MediaSessionBridge extends NotificationListenerService {
     private static final String TAG = "CarAssistantMedia";
     private static final String RESUME_PREFS = "carassistant_media_resume";
     private static final String LAST_PACKAGE = "last_media_package";
+    // Silent Media remains a normal live MediaSession, but is never a checkpoint source.
+    private static final String NON_RESTORABLE_MEDIA_PACKAGE = "com.carassistant.mediaimlang";
     // A single rolling checkpoint: frequent durable writes keep abrupt-power-loss recovery close to real time.
     private static final long CHECKPOINT_INTERVAL_MS = 5_000L;
     private static final String CHECKPOINT_PACKAGE = "checkpoint_package";
@@ -170,6 +172,10 @@ public final class MediaSessionBridge extends NotificationListenerService {
             MediaMetadata metadata = controller.getMetadata();
             PlaybackState state = controller.getPlaybackState();
             String packageName = controller.getPackageName();
+            if (NON_RESTORABLE_MEDIA_PACKAGE.equals(packageName)) {
+                Log.d(TAG, "Media Im Lang remains a live media session; skipping restore checkpoint");
+                return;
+            }
             String savedPackage = getCheckpointPackage(this);
             boolean sameSavedSource = TextUtils.isEmpty(savedPackage)
                     || savedPackage.equals(packageName);
@@ -256,7 +262,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
         if (context == null) return null;
         String value = context.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
                 .getString(LAST_PACKAGE, null);
-        return TextUtils.isEmpty(value) ? null : value;
+        return TextUtils.isEmpty(value) || NON_RESTORABLE_MEDIA_PACKAGE.equals(value) ? null : value;
     }
 
     /** Exact app Activity previously projected by V10, when it belongs to the saved media package. */
@@ -313,7 +319,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
         if (context == null) return null;
         String value = context.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
                 .getString(CHECKPOINT_PACKAGE, null);
-        return TextUtils.isEmpty(value) ? null : value;
+        return TextUtils.isEmpty(value) || NON_RESTORABLE_MEDIA_PACKAGE.equals(value) ? null : value;
     }
 
     /**
