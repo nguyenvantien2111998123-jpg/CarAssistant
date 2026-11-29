@@ -5,132 +5,166 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
- * Owns only the fixed 30-second WYN background deadline.
- * No Flutter readiness polling, UI-tree inspection or repeated event-driven checks.
+ * WYN phase owner. The 30-second timer starts only after Accessibility observes
+ * WYN's foreground MainActivity/content and confirms that WYN remains foreground.
  */
 public final class WynPopupAccessibilityService extends AccessibilityService {
     private static final String TAG = "CarAsistantWYN";
+    private static final String WYN_PACKAGE = "com.wynauto.wyn";
     private static final long HOME_DELAY_MS = 30000L;
+    private static final long HOME_CONFIRM_DELAY_MS = 1200L;
 
     private static volatile WynPopupAccessibilityService instance;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private boolean checkScheduled;
+    private boolean homeTimerScheduled;
     private boolean homeActionRequested;
+    private boolean homeConfirmationScheduled;
 
-    private final Runnable homeTimer = new Runnable() {
-        @Override public void run() {
-            checkScheduled = false;
-            if (!isPending() || homeActionRequested) return;
-
-            android.content.SharedPreferences prefs =
-                    getSharedPreferences("wyn_auto_start", MODE_PRIVATE);
-            long acceptedAt = prefs.getLong("launch_accepted_elapsed", 0L);
-            long homeDeadline = prefs.getLong("home_deadline_elapsed", 0L);
-            long now = SystemClock.elapsedRealtime();
-
-            // The receiver writes both timestamps and the pending flag in one commit.
-            // Missing/invalid timestamps indicate stale state, not a reason to poll.
-            if (acceptedAt <= 0L || homeDeadline <= 0L || now < acceptedAt) {
-                Log.e(TAG, "Invalid WYN deadline state; clearing stale timer");
-                clearPending();
-                return;
-            }
-
-            long remaining = homeDeadline - now;
-            if (remaining > 0L) {
-                scheduleCheck(remaining);
-                return;
-            }
-
-            homeActionRequested = true;
-            boolean accepted = false;
-            try {
-                accepted = performGlobalAction(GLOBAL_ACTION_HOME);
-            } catch (Throwable error) {
-                Log.w(TAG, "Accessibility HOME action failed; trying dedicated root thread", error);
-            }
-
-            if (accepted) {
-                Log.i(TAG, "WYN_HOME_30S accessibilityAccepted=true; elapsedSinceAcceptedLaunchMs="
-                        + (now - acceptedAt));
-                clearPending();
-                return;
-            }
-
-            // Do not queue the fallback behind the shared single-thread shell executor.
-            new Thread(() -> {
-                RootShellSession shell = new RootShellSession();
-                try {
-                    shell.run(5, "input keyevent 3");
-                    Log.i(TAG, "WYN_HOME_30S rootFallbackAccepted; elapsedSinceAcceptedLaunchMs="
-                            + (SystemClock.elapsedRealtime() - acceptedAt));
-                } catch (Throwable error) {
-                    Log.e(TAG, "WYN_HOME_30S root fallback failed", error);
-                } finally {
-                    shell.destroy();
-                    main.post(WynPopupAccessibilityService.this::clearPending);
-                }
-            }, "CarAsistant-WYN-Home").start();
+    private final Runnable confirmHomeScreen = () -> {
+        homeConfirmationScheduled = false;
+        if (!isWaitingForWynHome()) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        boolean wynForeground = root != null && root.getPackageName() != null
+                && WYN_PACKAGE.contentEquals(root.getPackageName());
+        if (root != null) root.recycle();
+        if (!wynForeground) {
+            Log.d(TAG, "WYN home confirmation deferred: WYN is not active foreground window");
+            return;
         }
+
+        long now = SystemClock.elapsedRealtime();
+        long deadline = now + HOME_DELAY_MS;
+        boolean saved = getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
+                .putBoolean("waiting_for_home_screen", false)
+                .putBoolean("background_after_load", true)
+                .putLong("launch_accepted_elapsed", now)
+                .putLong("home_deadline_elapsed", deadline)
+                .putLong("home_at", System.currentTimeMillis() + HOME_DELAY_MS)
+                .commit();
+        if (!saved) {
+            Log.e(TAG, "Could not persist WYN home-ready deadline");
+            return;
+        }
+        getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                .putString("automation_owner", "WYN_ACTIVE").commit();
+        Log.i(TAG, "WYN_MAIN_SCREEN_CONFIRMED; 30-second timer starts now");
+        scheduleHomeTimer(HOME_DELAY_MS);
     };
 
-    /** Called after am start has returned successfully and the 30-second deadline is saved. */
-    public static void onWynLaunchAccepted() {
-        WynPopupAccessibilityService service = instance;
-        if (service != null) {
-            service.main.post(() -> service.scheduleCheck(1L));
-        } else {
-            Log.i(TAG, "WYN launch accepted; deadline persisted for Accessibility service reconnect");
+    private final Runnable homeTimer = () -> {
+        homeTimerScheduled = false;
+        if (!isWynActive() || homeActionRequested) return;
+        android.content.SharedPreferences prefs =
+                getSharedPreferences("wyn_auto_start", MODE_PRIVATE);
+        long acceptedAt = prefs.getLong("launch_accepted_elapsed", 0L);
+        long deadline = prefs.getLong("home_deadline_elapsed", 0L);
+        long now = SystemClock.elapsedRealtime();
+        if (acceptedAt <= 0L || deadline <= 0L || now < acceptedAt) {
+            Log.e(TAG, "Invalid WYN timer state; refusing stale Home action");
+            clearFlow();
+            return;
         }
-    }
+        long remaining = deadline - now;
+        if (remaining > 0L) {
+            scheduleHomeTimer(remaining);
+            return;
+        }
+        homeActionRequested = true;
+        if (performGlobalAction(GLOBAL_ACTION_HOME)) {
+            Log.i(TAG, "WYN_HOME_30S elapsedSinceMainScreenMs=" + (now - acceptedAt));
+            clearFlow();
+            return;
+        }
+        new Thread(() -> {
+            RootShellSession shell = new RootShellSession();
+            try {
+                shell.run(5, "input keyevent 3");
+                Log.i(TAG, "WYN_HOME_30S root fallback accepted");
+            } catch (Throwable error) {
+                Log.e(TAG, "WYN Home root fallback failed", error);
+            } finally {
+                shell.destroy();
+                main.post(this::clearFlow);
+            }
+        }, "CarAsistant-WYN-Home").start();
+    };
 
     @Override public void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
-        Log.i(TAG, "WYN fixed 30-second Home timer service connected");
-        if (isPending()) scheduleCheck(1L);
+        Log.i(TAG, "WYN readiness observer connected");
+        if (isWynActive()) scheduleHomeTimer(1L);
     }
 
-    private void scheduleCheck(long delayMs) {
-        if (checkScheduled || !isPending()) return;
-        checkScheduled = true;
-        main.postDelayed(homeTimer, Math.max(1L, delayMs));
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getPackageName() == null) return;
+        String packageName = event.getPackageName().toString();
+        if (!WYN_PACKAGE.equals(packageName)) return;
+        if (!isWaitingForWynHome()) return;
+        int type = event.getEventType();
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && type != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
+        if (!homeConfirmationScheduled) {
+            homeConfirmationScheduled = true;
+            main.postDelayed(confirmHomeScreen, HOME_CONFIRM_DELAY_MS);
+        }
     }
 
-    @Override public void onAccessibilityEvent(android.view.accessibility.AccessibilityEvent event) {
-        // Deliberately unused: the WYN deadline is timer-driven, not UI-event-driven.
-    }
-
-    private boolean isPending() {
+    private boolean isWaitingForWynHome() {
         return getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
-                .getBoolean("background_after_load", false);
+                .getBoolean("waiting_for_home_screen", false)
+                && "WYN_LOADING".equals(getSharedPreferences("media_autoplay", MODE_PRIVATE)
+                .getString("automation_owner", "IDLE"));
     }
 
-    private void clearPending() {
+    private boolean isWynActive() {
+        return getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
+                .getBoolean("background_after_load", false)
+                && "WYN_ACTIVE".equals(getSharedPreferences("media_autoplay", MODE_PRIVATE)
+                .getString("automation_owner", "IDLE"));
+    }
+
+    private void scheduleHomeTimer(long delay) {
+        if (homeTimerScheduled || !isWynActive()) return;
+        homeTimerScheduled = true;
+        main.postDelayed(homeTimer, Math.max(1L, delay));
+    }
+
+    private void clearFlow() {
         main.removeCallbacks(homeTimer);
-        checkScheduled = false;
-        getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
-                .putString("automation_owner", "IDLE")
-                .commit();
+        main.removeCallbacks(confirmHomeScreen);
+        homeTimerScheduled = false;
+        homeConfirmationScheduled = false;
+        homeActionRequested = false;
         getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
                 .putBoolean("background_after_load", false)
-                .remove("requested_at")
-                .remove("home_at")
+                .putBoolean("waiting_for_home_screen", false)
+                .remove("launch_requested_elapsed")
                 .remove("launch_accepted_elapsed")
                 .remove("home_deadline_elapsed")
+                .remove("home_at")
                 .commit();
-        homeActionRequested = false;
+        getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                .putString("automation_owner", "IDLE")
+                .putBoolean("home_wyn_receiver_claimed", false)
+                .commit();
+        Log.i(TAG, "SEQUENTIAL_MEDIA_WYN_FLOW_COMPLETE");
     }
 
     @Override public void onInterrupt() {
-        // Keep the independently scheduled deadline intact.
+        // Persisted WYN deadline is resumed if Android reconnects the service.
     }
 
     @Override public void onDestroy() {
         main.removeCallbacks(homeTimer);
-        checkScheduled = false;
+        main.removeCallbacks(confirmHomeScreen);
+        homeTimerScheduled = false;
+        homeConfirmationScheduled = false;
         if (instance == this) instance = null;
         super.onDestroy();
     }
