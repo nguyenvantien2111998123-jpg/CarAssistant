@@ -44,6 +44,21 @@ public final class MediaPlaybackAccessibilityService extends AccessibilityServic
     }
     private final RootShellSession closeRootShell = new RootShellSession();
 
+    /** Cancel all phone-side media UI automation before Home is handed to WYN. */
+    static void stopAutomationForHandoff() {
+        MediaPlaybackAccessibilityService service = activeService;
+        if (service == null) return;
+        service.automationHandler.removeCallbacks(service.playRetry);
+        service.automationHandler.removeCallbacks(service.searchRetry);
+        Log.i(TAG, "MEDIA_ACCESSIBILITY_STOPPED owner=HOME_HANDOFF; retries cancelled");
+    }
+
+    private boolean isHandoffOwned() {
+        String owner = getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getString("automation_owner", "IDLE");
+        return "HOME_HANDOFF".equals(owner) || "WYN_ACTIVE".equals(owner);
+    }
+
     /**
      * Route a close request from the projection controller through the explicitly enabled
      * phone AccessibilityService. The caller has already checked that this package was
@@ -104,6 +119,10 @@ public final class MediaPlaybackAccessibilityService extends AccessibilityServic
 
     private final Runnable playRetry = new Runnable() {
         @Override public void run() {
+            if (isHandoffOwned()) {
+                automationHandler.removeCallbacks(this);
+                return;
+            }
             android.content.SharedPreferences prefs =
                     getSharedPreferences(PREFS, MODE_PRIVATE);
             String targetPackage = prefs.getString("target_package", "");
@@ -161,7 +180,7 @@ public final class MediaPlaybackAccessibilityService extends AccessibilityServic
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getPackageName() == null) return;
+        if (event == null || event.getPackageName() == null || isHandoffOwned()) return;
         String eventPackage = event.getPackageName().toString();
         android.content.SharedPreferences prefs =
                 getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -629,6 +648,7 @@ public final class MediaPlaybackAccessibilityService extends AccessibilityServic
      */
     private final Runnable searchRetry = new Runnable() {
         @Override public void run() {
+            if (isHandoffOwned()) return;
             android.content.SharedPreferences prefs =
                     getSharedPreferences(PREFS, MODE_PRIVATE);
             String targetPackage = prefs.getString("target_package", "");
@@ -642,7 +662,7 @@ public final class MediaPlaybackAccessibilityService extends AccessibilityServic
             }
             if ("await_session".equals(phase)) return;
             if (targetPackage.isEmpty() || query.isEmpty()) {
-                automationHandler.postDelayed(this, 1000L);
+                // No media request is pending. Do not keep a permanent 1-second poll alive.
                 return;
             }
             if (startedAt <= 0L || System.currentTimeMillis() - startedAt > MAX_PENDING_MS) {
@@ -719,7 +739,7 @@ public final class MediaPlaybackAccessibilityService extends AccessibilityServic
         super.onServiceConnected();
         activeService = this;
         automationHandler.removeCallbacks(searchRetry);
-        automationHandler.post(searchRetry);
+        if (!isHandoffOwned()) automationHandler.post(searchRetry);
     }
 
     @Override public void onInterrupt() {

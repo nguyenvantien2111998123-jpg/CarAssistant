@@ -111,6 +111,9 @@ public final class WynPopupAccessibilityService extends AccessibilityService {
     private void clearPending() {
         main.removeCallbacks(homeTimer);
         checkScheduled = false;
+        getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                .putString("automation_owner", "IDLE")
+                .commit();
         getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
                 .putBoolean("background_after_load", false)
                 .remove("requested_at")

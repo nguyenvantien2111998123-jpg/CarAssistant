@@ -22,6 +22,21 @@ public final class MediaRestoreCompleteReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !ACTION.equals(intent.getAction())) return;
         final String result = intent.getStringExtra("restore_result");
+        android.content.SharedPreferences handoff =
+                context.getSharedPreferences("media_autoplay", Context.MODE_PRIVATE);
+        String owner = handoff.getString("automation_owner", "IDLE");
+        if (!"HOME_HANDOFF".equals(owner)) {
+            Log.w(TAG, "Ignoring stale Home/WYN broadcast; automation owner=" + owner);
+            return;
+        }
+        if (handoff.getBoolean("home_wyn_receiver_claimed", false)) {
+            Log.i(TAG, "Duplicate Home/WYN broadcast ignored");
+            return;
+        }
+        if (!handoff.edit().putBoolean("home_wyn_receiver_claimed", true).commit()) {
+            Log.e(TAG, "Could not claim one-shot Home/WYN handoff");
+            return;
+        }
         final PendingResult pending = goAsync();
 
         // A dedicated shell thread avoids waiting behind unrelated root commands.
