@@ -295,7 +295,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     }
                     return false;
                 }
-            } catch (SecurityException | RuntimeException error) {
+            } catch (RuntimeException error) {
                 Log.w(TAG, "Unable to inspect external MediaSessions during service bind", error);
             }
         }
