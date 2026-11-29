@@ -430,26 +430,16 @@ public final class MediaAutoRestoreService extends Service {
         handler.removeCallbacks(restoreDeadline);
 
         expectedPackage = MediaSessionBridge.getCheckpointPackage(this);
-        // The standalone silent session exists only to keep Android Auto's media
-        // surface discoverable. It is never a user content source to restore.
-        if ("com.carassistant.mediaimlang".equals(expectedPackage)) {
-            Log.i(TAG, "Ignoring non-restorable Silent Media checkpoint; preserving last real player");
-            expectedPackage = null;
-        }
         if (TextUtils.isEmpty(expectedPackage)) {
             expectedPackage = MediaSessionBridge.getLastKnownPackage(this);
-        }
-        if ("com.carassistant.mediaimlang".equals(expectedPackage)) {
-            Log.i(TAG, "Ignoring Silent Media last-known package; no real source to relaunch");
-            expectedPackage = null;
         }
 
         if (TextUtils.isEmpty(expectedPackage) || getPackageName().equals(expectedPackage)
                 || !expectedPackage.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
-            // No real checkpoint: do not synthesize playback. End this workflow
+            // No media checkpoint: do not synthesize playback. End this workflow
             // cleanly; the independent completion receiver handles WYN afterward.
             expectedPackage = null;
-            Log.i(TAG, "No real media checkpoint; media recovery has nothing to restore");
+            Log.i(TAG, "No media checkpoint; media recovery has nothing to restore");
             updateForegroundStatus("Không có media cần khôi phục");
             handler.post(disconnectMonitor);
             handler.postDelayed(connectionStabilizer, INITIAL_SETTLE_MS);
