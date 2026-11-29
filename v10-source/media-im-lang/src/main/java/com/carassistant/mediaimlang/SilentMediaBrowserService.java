@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
@@ -214,6 +215,18 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 new ComponentName(this, MediaSessionWatcherService.class));
     }
 
+    /**
+     * If Notification Access is unavailable, use Android's coarse active-audio signal
+     * as a safe fallback: start only when no music playback is currently audible.
+     * Full paused-session priority still requires Notification Access.
+     */
+    private boolean canAutoStart() {
+        if (externalSessionPresent) return false;
+        if (hasSessionAccess()) return true;
+        AudioManager audio = getSystemService(AudioManager.class);
+        return audio != null && !audio.isMusicActive();
+    }
+
     private void onExternalSessionChanged(boolean present) {
         if (externalSessionPresent == present) return;
         externalSessionPresent = present;
@@ -227,6 +240,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         }
 
         playlistStartAttempted = false;
+        if (session != null) session.setActive(true);
+        statusMessage = "Không còn ứng dụng media khác; đang khởi động playlist";
         showMediaNotification();
         handler.postDelayed(() -> {
             if (!externalSessionPresent && !windowRunning) {
@@ -237,9 +252,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void resumeOrStart(String reason, boolean manualRequest) {
         if (externalSessionPresent || windowRunning) return;
-        if (!manualRequest && !hasSessionAccess()) {
-            updateNotification("Cần bật quyền Truy cập thông báo");
-            Log.w(TAG, "Silent playlist withheld: Notification Access is not granted");
+        if (!manualRequest && !canAutoStart()) {
+            statusMessage = hasSessionAccess()
+                    ? "Đang ưu tiên ứng dụng media khác"
+                    : "Đang có âm thanh khác; cần quyền Truy cập thông báo để nhận diện cả media tạm dừng";
+            updateNotification(statusMessage);
+            Log.w(TAG, "Silent playlist withheld: external audio or media priority check");
             return;
         }
         if (player != null && playerPreparing) {
@@ -270,8 +288,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void playTrack(int index, long positionMs, String reason, boolean manualRequest) {
         if (externalSessionPresent) return;
-        if (!manualRequest && !hasSessionAccess()) {
-            updateNotification("Cần bật quyền Truy cập thông báo");
+        if (!manualRequest && !canAutoStart()) {
+            statusMessage = hasSessionAccess()
+                    ? "Đang ưu tiên ứng dụng media khác"
+                    : "Đang có âm thanh khác; cần quyền Truy cập thông báo để nhận diện cả media tạm dừng";
+            updateNotification(statusMessage);
             return;
         }
         if (playlist.isEmpty()) {
@@ -479,6 +500,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void setPausedState() {
         if (session != null) {
+            session.setActive(!externalSessionPresent);
             updateMetadata();
             publishPlaybackState(PlaybackState.STATE_PAUSED);
             if (!externalSessionPresent) showMediaNotification();
