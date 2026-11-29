@@ -35,7 +35,7 @@ public final class MediaAutoRestoreService extends Service {
     private static final long INITIAL_SETTLE_MS = 2500L;
     private static final long AA_CONNECTION_POLL_MS = 1000L;
     private static final long SESSION_RETRY_MS = 500L;
-    private static final long RESTORE_DEADLINE_MS = 20000L;
+    private static final long RESTORE_DEADLINE_MS = 15000L;
     private static final int MAX_LAUNCH_ATTEMPTS = 3;
 
     private static volatile MediaAutoRestoreService instance;
@@ -59,7 +59,7 @@ public final class MediaAutoRestoreService extends Service {
         long elapsed = SystemClock.elapsedRealtime() - restoreStartedAt;
         Log.w(TAG, "MEDIA_RESTORE_DEADLINE elapsedMs=" + elapsed
                 + "; sending Home and continuing to WYN without further verification");
-        finishMediaRecovery("restore_deadline_20s");
+        finishMediaRecovery("restore_deadline_15s");
     };
 
     private final Runnable disconnectMonitor = new Runnable() {
@@ -156,7 +156,7 @@ public final class MediaAutoRestoreService extends Service {
             if (remaining > 0L) {
                 handler.postDelayed(this, Math.min(SESSION_RETRY_MS, remaining));
             } else {
-                finishMediaRecovery("restore_deadline_20s");
+                finishMediaRecovery("restore_deadline_15s");
             }
         }
     };
@@ -207,7 +207,7 @@ public final class MediaAutoRestoreService extends Service {
 
     /**
      * Stop phone-side search/play automation when the restore finishes or the
-     * 20-second deadline expires. No background checkpoint verification continues.
+     * 15-second deadline expires. No background checkpoint verification continues.
      */
     private void markAccessibilityRestoreComplete(String reason) {
         getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
