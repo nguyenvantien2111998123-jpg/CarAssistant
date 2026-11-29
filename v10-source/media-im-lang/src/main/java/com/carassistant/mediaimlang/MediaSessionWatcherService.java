@@ -55,7 +55,7 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
             refreshActiveSessions();
             SilentMediaBrowserService.onSessionAccessReady();
             Log.i(TAG, "Notification listener connected; callback-based MediaSession monitoring started");
-        } catch (SecurityException | RuntimeException error) {
+        } catch (RuntimeException error) {
             Log.e(TAG, "Unable to register active MediaSession listener", error);
             unregisterSessionObservers();
             SilentMediaBrowserService.onSessionAccessLost();
@@ -67,7 +67,7 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
         try {
             updateObservedSessions(manager.getActiveSessions(
                     new ComponentName(this, MediaSessionWatcherService.class)));
-        } catch (SecurityException | RuntimeException error) {
+        } catch (RuntimeException error) {
             Log.e(TAG, "Unable to read active MediaSessions", error);
             publishExternalSessionState(false);
         }
