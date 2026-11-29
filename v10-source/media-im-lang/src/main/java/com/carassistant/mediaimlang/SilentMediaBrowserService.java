@@ -67,6 +67,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private String pendingReason;
     private boolean pendingManualRequest;
     private boolean pauseRequested;
+    private boolean userPaused;
+    private Runnable autoStartTask;
     private String statusMessage = "Đang chờ phát playlist";
     private long playbackStartedAt;
     private Runnable prepareTimeoutTask;
@@ -75,6 +77,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             if (!windowRunning || player == null) return;
             try {
                 if (player.isPlaying()) {
+                    // Keep the MediaSession playback heartbeat at the #42 cadence so
+                    // Android Auto continues routing steering-wheel transport keys.
+                    // This is local player-state publishing, not active-session polling.
                     publishPlaybackState(PlaybackState.STATE_PLAYING);
                     handler.postDelayed(this, 1000L);
                 } else {
@@ -110,8 +115,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             @Override public void onPrepareFromMediaId(String mediaId, Bundle extras) {
                 Log.i(TAG, "Android Auto prepared playlist item=" + mediaId);
             }
-            @Override public void onPause() { handler.post(() -> pauseSilent("Android Auto pause command")); }
-            @Override public void onStop() { handler.post(() -> pauseSilent("Android Auto stop command")); }
+            @Override public void onPause() { handler.post(() -> pauseSilent("Android Auto pause command", true)); }
+            @Override public void onStop() { handler.post(() -> pauseSilent("Android Auto stop command", true)); }
             @Override public void onSkipToNext() {
                 handler.post(() -> requestNextTrack("MediaSession NEXT"));
             }
@@ -148,14 +153,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         startForeground(NOTIFICATION_ID, buildNotification());
         // Android Auto may bind this MediaBrowserService without calling onStartCommand.
         // Start playback from the bind-created service too, after checking other sessions.
-        handler.postDelayed(() -> {
-            if (externalSessionPresent || playlistStartAttempted || playlistPreparing || windowRunning) return;
-            if (hasExternalSessionNow()) {
-                onExternalSessionChanged(true);
-            } else {
-                resumeOrStart("MediaBrowserService connected", false);
-            }
-        }, 2200L);
+        scheduleAutoStart(2200L, "MediaBrowserService connected");
         Log.i(TAG, "Persistent playlist MediaSession created; 3 bundled 30-minute silent MP4 tracks");
     }
 
@@ -166,7 +164,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             return Service.START_STICKY;
         }
         if (ACTION_NOTIFICATION_PAUSE.equals(action)) {
-            handler.post(() -> pauseSilent("phone media notification pause button"));
+            handler.post(() -> pauseSilent("phone media notification pause button", true));
             return Service.START_STICKY;
         }
         if (ACTION_NOTIFICATION_NEXT.equals(action)) {
@@ -178,18 +176,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             return Service.START_STICKY;
         }
         if (intent != null && "com.carassistant.v10.ACTION_AA_DISCONNECTED".equals(action)) {
-            pauseSilent("Android Auto disconnected");
+            pauseSilent("Android Auto disconnected", false);
             stopForeground(true);
             stopSelf();
             return Service.START_NOT_STICKY;
         }
-        if (!externalSessionPresent && !playlistStartAttempted) {
-            handler.postDelayed(() -> {
-                if (!externalSessionPresent && !playlistStartAttempted) {
-                    resumeOrStart("service started", false);
-                }
-            }, 1800L);
-        }
+        scheduleAutoStart(1800L, "service started");
         return Service.START_STICKY;
     }
 
@@ -218,12 +210,25 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     static void onSessionAccessReady() {
         SilentMediaBrowserService service = instance;
         if (service != null) service.handler.post(() -> {
-            if (!service.externalSessionPresent) {
-                service.pauseRequested = false;
-                service.playlistStartAttempted = false;
-                service.resumeOrStart("media-session access ready", false);
-            }
+            if (service.externalSessionPresent || service.userPaused) return;
+            service.pauseRequested = false;
+            service.scheduleAutoStart(0L, "media-session access ready");
         });
+    }
+
+    private void scheduleAutoStart(long delayMs, String reason) {
+        if (autoStartTask != null) handler.removeCallbacks(autoStartTask);
+        autoStartTask = () -> {
+            autoStartTask = null;
+            if (externalSessionPresent || userPaused || playlistStartAttempted
+                    || playlistPreparing || windowRunning) return;
+            if (hasExternalSessionNow()) {
+                onExternalSessionChanged(true);
+            } else {
+                resumeOrStart(reason, false);
+            }
+        };
+        handler.postDelayed(autoStartTask, delayMs);
     }
 
     static void setExternalMediaSessionPresent(boolean present) {
@@ -235,16 +240,15 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         SilentMediaBrowserService service = instance;
         if (service != null) service.handler.post(() -> {
             service.externalSessionPresent = false;
-            service.pauseSilent("notification access disconnected");
+            service.pauseSilent("notification access disconnected", false);
             service.handler.removeCallbacks(service.playbackProgress);
             service.releasePlayer();
-            // Reset the one-shot latch: reconnecting Notification Access must be
-            // able to start the playlist again after the watcher rebinds.
+            // Rebinding monitoring may resume automatic playback, but must not
+            // override an explicit user pause.
             service.playlistStartAttempted = false;
-            if (service.session != null) service.session.setActive(false);
-            // Keep the paused session active so Android Auto can still discover the app.
-            // Automatic fallback playback remains gated until session monitoring is restored.
-            if (service.session != null) service.session.setActive(true);
+            // pauseSilent() already leaves the session active when no external
+            // session is present. Do not deactivate/reactivate it back-to-back:
+            // that creates needless MediaSession state churn during listener recovery.
             service.statusMessage = "Cần bật quyền Truy cập thông báo để tự phát an toàn";
             service.updateNotification(service.statusMessage);
             Log.w(TAG, "Media session monitoring unavailable; session kept active, auto-play gated");
@@ -318,7 +322,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         Log.i(TAG, "External media session present=" + present);
         if (present) {
             pauseRequested = true;
-            pauseSilent("real media session has priority");
+            pauseSilent("real media session has priority", false);
             releasePlayer();
             if (session != null) session.setActive(false);
             stopForeground(true);
@@ -331,7 +335,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         statusMessage = "Không còn ứng dụng media khác; đang khởi động playlist";
         showMediaNotification();
         handler.postDelayed(() -> {
-            if (!externalSessionPresent && !windowRunning) {
+            if (!externalSessionPresent && !userPaused && !windowRunning) {
                 if (pendingTrackIndex >= 0) {
                     int target = pendingTrackIndex;
                     long position = pendingPositionMs;
@@ -348,7 +352,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void resumeOrStart(String reason, boolean manualRequest) {
         if (externalSessionPresent) return;
-        if (manualRequest) pauseRequested = false;
+        if (manualRequest) {
+            pauseRequested = false;
+            userPaused = false;
+        } else if (userPaused) {
+            return;
+        }
         if (windowRunning) {
             try {
                 if (player != null && player.isPlaying()) return;
@@ -395,6 +404,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void playTrack(int index, long positionMs, String reason, boolean manualRequest) {
         if (externalSessionPresent) return;
+        if (manualRequest) {
+            userPaused = false;
+            pauseRequested = false;
+        } else if (userPaused) return;
         if (!manualRequest && !canAutoStart()) {
             statusMessage = hasSessionAccess()
                     ? "Đang ưu tiên ứng dụng media khác"
@@ -583,8 +596,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         pendingManualRequest = false;
     }
 
-    private void pauseSilent(String reason) {
+    private void pauseSilent(String reason, boolean userInitiated) {
         pauseRequested = true;
+        if (userInitiated) userPaused = true;
         handler.removeCallbacks(playbackProgress);
         boolean wasRunning = windowRunning;
         if (player != null) {
@@ -601,7 +615,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void startPlaybackProgressUpdates() {
         handler.removeCallbacks(playbackProgress);
-        handler.postDelayed(playbackProgress, 1000L);
+        handler.postDelayed(playbackProgress, 5000L);
     }
 
     private void seekBy(long offsetMs) {
@@ -679,7 +693,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 | PlaybackState.ACTION_REWIND;
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(actions)
-                .setState(state, safeCurrentPosition(), state == PlaybackState.STATE_PLAYING ? 1f : 0f)
+                .setState(state, safeCurrentPosition(), state == PlaybackState.STATE_PLAYING ? 1f : 0f,
+                        SystemClock.elapsedRealtime())
                 .setBufferedPosition(TRACK_DURATION_MS)
                 .setActiveQueueItemId(currentTrackIndex)
                 .build());
@@ -787,6 +802,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        autoStartTask = null;
         playlistExecutor.shutdownNow();
         releasePlayer();
         if (session != null) {
