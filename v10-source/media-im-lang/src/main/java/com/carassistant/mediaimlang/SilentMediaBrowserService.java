@@ -64,6 +64,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private boolean playerPreparing;
     private String statusMessage = "Đang chờ phát playlist";
     private long playbackStartedAt;
+    private Runnable prepareTimeoutTask;
     private final Runnable playbackProgress = new Runnable() {
         @Override public void run() {
             if (!windowRunning || player == null) return;
@@ -381,7 +382,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             candidate.setDataSource(source.getAbsolutePath());
             candidate.setOnPreparedListener(mediaPlayer -> {
                 if (player != candidate) return;
-                handler.removeCallbacksAndMessages(null);
+                if (prepareTimeoutTask != null) {
+                    handler.removeCallbacks(prepareTimeoutTask);
+                    prepareTimeoutTask = null;
+                }
                 playerPreparing = false;
                 playerPrepared = true;
                 if (externalSessionPresent) {
@@ -440,7 +444,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 setPausedState();
                 return true;
             });
-            handler.postDelayed(() -> {
+            prepareTimeoutTask = () -> {
                 if (player == candidate && playerPreparing) {
                     Log.e(TAG, "MediaPlayer prepare timed out after " + PREPARE_TIMEOUT_MS + "ms");
                     playlistStartAttempted = false;
@@ -449,7 +453,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     setPausedState();
                     updateNotification(statusMessage);
                 }
-            }, PREPARE_TIMEOUT_MS);
+                prepareTimeoutTask = null;
+            };
+            handler.postDelayed(prepareTimeoutTask, PREPARE_TIMEOUT_MS);
             candidate.prepareAsync();
         } catch (Exception error) {
             playerPreparing = false;
@@ -575,6 +581,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void releasePlayer() {
         handler.removeCallbacks(playbackProgress);
+        if (prepareTimeoutTask != null) {
+            handler.removeCallbacks(prepareTimeoutTask);
+            prepareTimeoutTask = null;
+        }
         playerPrepared = false;
         playerPreparing = false;
         if (player != null) {
