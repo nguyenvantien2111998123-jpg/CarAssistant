@@ -92,7 +92,7 @@ final class SilentMp4Factory {
             Log.w(TAG, "Invalid silent MP4: " + file, error);
             return false;
         } finally {
-            try { retriever.release(); } catch (RuntimeException ignored) { }
+            try { retriever.release(); } catch (Exception ignored) { }
         }
     }
 
