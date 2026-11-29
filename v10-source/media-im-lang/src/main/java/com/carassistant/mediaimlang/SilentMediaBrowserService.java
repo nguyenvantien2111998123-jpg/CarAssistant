@@ -21,6 +21,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.service.media.MediaBrowserService;
 import android.util.Log;
+import android.view.KeyEvent;
 
 import java.io.File;
 import java.util.Collections;
@@ -40,6 +41,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private static final long TRACK_DURATION_MS = 30L * 60L * 1000L;
     private static final long SEEK_STEP_MS = 15000L;
     private static final long PREPARE_TIMEOUT_MS = 15000L;
+    private static final long STEERING_DOUBLE_CLICK_MS = 350L;
+    private static final long STEERING_LONG_PRESS_MS = 500L;
+    private static final long STEERING_SEEK_INTERVAL_MS = 1000L;
+    private static final String CARASSISTANT_PACKAGE = "com.carassistant.v10";
+    private static final String ACTION_CARASSISTANT_VOICE =
+            "com.carassistant.v10.STEERING_VOICE";
     private static final String ACTION_NOTIFICATION_PLAY =
             "com.carassistant.mediaimlang.action.NOTIFICATION_PLAY";
     private static final String ACTION_NOTIFICATION_PAUSE =
@@ -72,6 +79,18 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private String statusMessage = "Đang chờ phát playlist";
     private long playbackStartedAt;
     private Runnable prepareTimeoutTask;
+    private int steeringPressedKey = KeyEvent.KEYCODE_UNKNOWN;
+    private boolean steeringLongPressStarted;
+    private boolean steeringSecondNextTap;
+    private boolean steeringNextPending;
+    private long steeringLastNextUp;
+    private Runnable steeringLongPressTask;
+    private Runnable steeringSeekRepeatTask;
+    private final Runnable pendingSteeringNext = () -> {
+        if (!steeringNextPending) return;
+        steeringNextPending = false;
+        requestNextTrack("Steering wheel single NEXT");
+    };
     private final Runnable playbackProgress = new Runnable() {
         @Override public void run() {
             if (!windowRunning || player == null) return;
@@ -115,10 +134,27 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             @Override public void onPrepareFromMediaId(String mediaId, Bundle extras) {
                 Log.i(TAG, "Android Auto prepared playlist item=" + mediaId);
             }
+            @Override public boolean onMediaButtonEvent(Intent mediaButtonIntent) {
+                KeyEvent event = mediaButtonIntent == null ? null
+                        : mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                if (event == null) return super.onMediaButtonEvent(mediaButtonIntent);
+                int key = event.getKeyCode();
+                if (key == KeyEvent.KEYCODE_MEDIA_NEXT
+                        || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                    handleSteeringNextKey(event);
+                    return true;
+                }
+                if (key == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                        || key == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                    handleSteeringPreviousKey(event);
+                    return true;
+                }
+                return super.onMediaButtonEvent(mediaButtonIntent);
+            }
             @Override public void onPause() { handler.post(() -> pauseSilent("Android Auto pause command", true)); }
             @Override public void onStop() { handler.post(() -> pauseSilent("Android Auto stop command", true)); }
             @Override public void onSkipToNext() {
-                handler.post(() -> requestNextTrack("MediaSession NEXT"));
+                handler.post(() -> handleSteeringNextTap("MediaSession NEXT"));
             }
             @Override public void onSkipToPrevious() {
                 handler.post(() -> requestPreviousTrack("MediaSession PREVIOUS"));
@@ -577,6 +613,106 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 ? pendingTrackIndex : currentTrackIndex;
     }
 
+    /**
+     * Fallback steering gesture recognition for cases where Android Auto sends
+     * transport events directly to this MediaSession instead of CarAsistant's mirror.
+     * A single NEXT is delayed by the double-click window; a double NEXT opens
+     * CarAsistant voice without advancing the silent playlist.
+     */
+    private void handleSteeringNextTap(String reason) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (steeringNextPending && now - steeringLastNextUp <= STEERING_DOUBLE_CLICK_MS) {
+            handler.removeCallbacks(pendingSteeringNext);
+            steeringNextPending = false;
+            steeringSecondNextTap();
+            return;
+        }
+        steeringNextPending = true;
+        steeringLastNextUp = now;
+        handler.removeCallbacks(pendingSteeringNext);
+        handler.postDelayed(pendingSteeringNext, STEERING_DOUBLE_CLICK_MS);
+        Log.i(TAG, "Steering NEXT tap pending for double-click window: " + reason);
+    }
+
+    private void steeringSecondNextTap() {
+        Log.i(TAG, "Steering double NEXT -> request CarAsistant voice assistant");
+        sendBroadcast(new Intent(ACTION_CARASSISTANT_VOICE).setPackage(CARASSISTANT_PACKAGE));
+    }
+
+    private void handleSteeringNextKey(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() != 0 || steeringPressedKey != KeyEvent.KEYCODE_UNKNOWN) return;
+            steeringSecondNextTap = steeringNextPending
+                    && android.os.SystemClock.uptimeMillis() - steeringLastNextUp
+                    <= STEERING_DOUBLE_CLICK_MS;
+            if (steeringSecondNextTap) {
+                handler.removeCallbacks(pendingSteeringNext);
+                steeringNextPending = false;
+            }
+            steeringPressedKey = event.getKeyCode();
+            steeringLongPressStarted = false;
+            steeringLongPressTask = () -> startSteeringLongPress(steeringPressedKey);
+            handler.postDelayed(steeringLongPressTask, STEERING_LONG_PRESS_MS);
+            return;
+        }
+        if (event.getAction() != KeyEvent.ACTION_UP
+                || steeringPressedKey == KeyEvent.KEYCODE_UNKNOWN) return;
+        cancelSteeringLongPress();
+        boolean wasLong = steeringLongPressStarted;
+        steeringPressedKey = KeyEvent.KEYCODE_UNKNOWN;
+        steeringLongPressStarted = false;
+        if (wasLong) {
+            steeringSecondNextTap = false;
+        } else if (steeringSecondNextTap) {
+            steeringSecondNextTap = false;
+            steeringSecondNextTap();
+        } else {
+            handleSteeringNextTap("raw media-button NEXT");
+        }
+    }
+
+    private void handleSteeringPreviousKey(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() != 0 || steeringPressedKey != KeyEvent.KEYCODE_UNKNOWN) return;
+            steeringPressedKey = event.getKeyCode();
+            steeringLongPressStarted = false;
+            steeringLongPressTask = () -> startSteeringLongPress(steeringPressedKey);
+            handler.postDelayed(steeringLongPressTask, STEERING_LONG_PRESS_MS);
+            return;
+        }
+        if (event.getAction() != KeyEvent.ACTION_UP
+                || steeringPressedKey == KeyEvent.KEYCODE_UNKNOWN) return;
+        cancelSteeringLongPress();
+        boolean wasLong = steeringLongPressStarted;
+        steeringPressedKey = KeyEvent.KEYCODE_UNKNOWN;
+        steeringLongPressStarted = false;
+        if (!wasLong) requestPreviousTrack("Steering wheel PREVIOUS");
+    }
+
+    private void startSteeringLongPress(int key) {
+        if (key == KeyEvent.KEYCODE_UNKNOWN || steeringPressedKey != key
+                || steeringLongPressStarted) return;
+        steeringLongPressStarted = true;
+        long offset = (key == KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                || key == KeyEvent.KEYCODE_MEDIA_REWIND) ? -SEEK_STEP_MS : SEEK_STEP_MS;
+        seekBy(offset);
+        steeringSeekRepeatTask = new Runnable() {
+            @Override public void run() {
+                if (steeringPressedKey != key || !steeringLongPressStarted) return;
+                seekBy(offset);
+                handler.postDelayed(this, STEERING_SEEK_INTERVAL_MS);
+            }
+        };
+        handler.postDelayed(steeringSeekRepeatTask, STEERING_SEEK_INTERVAL_MS);
+    }
+
+    private void cancelSteeringLongPress() {
+        if (steeringLongPressTask != null) handler.removeCallbacks(steeringLongPressTask);
+        if (steeringSeekRepeatTask != null) handler.removeCallbacks(steeringSeekRepeatTask);
+        steeringLongPressTask = null;
+        steeringSeekRepeatTask = null;
+    }
+
     private void requestNextTrack(String reason) {
         pauseRequested = false;
         int base = requestedTrackIndex();
@@ -615,7 +751,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void startPlaybackProgressUpdates() {
         handler.removeCallbacks(playbackProgress);
-        handler.postDelayed(playbackProgress, 5000L);
+        handler.postDelayed(playbackProgress, 1000L);
     }
 
     private void seekBy(long offsetMs) {
@@ -802,6 +938,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        cancelSteeringLongPress();
+        steeringNextPending = false;
         autoStartTask = null;
         playlistExecutor.shutdownNow();
         releasePlayer();
