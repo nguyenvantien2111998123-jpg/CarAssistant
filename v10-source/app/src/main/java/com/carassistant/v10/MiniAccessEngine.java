@@ -61,7 +61,11 @@ public final class MiniAccessEngine {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         expectedPackage = prefs.getString("target_package", "");
         expectedQuery = prefs.getString("query", "");
-        if (expectedPackage.isEmpty() || expectedQuery.trim().isEmpty()
+        // Media restore is owned exclusively by MediaPlaybackAccessibilityService.
+        // The projected-display OCR fallback belongs to a different interaction path
+        // and must never race the phone-display restore sequence.
+        if ("MEDIA_RESTORE".equals(prefs.getString("automation_owner", "IDLE"))
+                || expectedPackage.isEmpty() || expectedQuery.trim().isEmpty()
                 || !"search".equals(prefs.getString("phase", ""))) {
             return;
         }
