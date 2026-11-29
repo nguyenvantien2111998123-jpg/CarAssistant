@@ -7,57 +7,44 @@ import android.content.Intent;
 import android.os.SystemClock;
 import android.util.Log;
 
-/** Starts WYN and arms one monotonic 30-second Home deadline at launch acceptance. */
+/** Launches WYN only after the media phase has completed Home + 1 second. */
 public final class WynAutoStartReceiver extends BroadcastReceiver {
     private static final String ACTION = "com.carassistant.v10.ACTION_AUTO_BACKGROUND_WYN";
     private static final String TAG = "CarAsistantWYN";
-    private static final long HOME_DELAY_MS = 30000L;
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !ACTION.equals(intent.getAction())) return;
-        context.getSharedPreferences("media_autoplay", Context.MODE_PRIVATE).edit()
-                .putString("automation_owner", "WYN_ACTIVE")
-                .commit();
+        android.content.SharedPreferences flow =
+                context.getSharedPreferences("media_autoplay", Context.MODE_PRIVATE);
+        if (!"HOME_HANDOFF".equals(flow.getString("automation_owner", "IDLE"))) {
+            Log.w(TAG, "Rejecting WYN launch: media/Home handoff is not owner");
+            return;
+        }
+        flow.edit().putString("automation_owner", "WYN_LOADING").commit();
         context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE).edit()
                 .putBoolean("background_after_load", false)
-                .remove("requested_at")
-                .remove("home_at")
-                .remove("launch_accepted_elapsed")
+                .putBoolean("waiting_for_home_screen", true)
+                .putLong("launch_requested_elapsed", SystemClock.elapsedRealtime())
                 .remove("home_deadline_elapsed")
+                .remove("launch_accepted_elapsed")
+                .remove("home_at")
                 .commit();
 
         final PendingResult pending = goAsync();
         new Thread(() -> {
             RootShellSession shell = new RootShellSession();
             try {
-                long commandStartedAt = SystemClock.elapsedRealtime();
                 String output = shell.run(8,
                         "am start --user 0 --display 0 -n 'com.wynauto.wyn/.MainActivity'");
-                // am start has returned successfully: this is the single source of
-                // truth for the 30-second countdown, independent of Flutter readiness.
-                long acceptedElapsed = SystemClock.elapsedRealtime();
-                long acceptedWall = System.currentTimeMillis();
-                long deadlineElapsed = acceptedElapsed + HOME_DELAY_MS;
-                context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE).edit()
-                        .putBoolean("background_after_load", true)
-                        .putLong("requested_at", acceptedWall)
-                        .putLong("home_at", acceptedWall + HOME_DELAY_MS)
-                        .putLong("launch_accepted_elapsed", acceptedElapsed)
-                        .putLong("home_deadline_elapsed", deadlineElapsed)
-                        .commit();
-                WynPopupAccessibilityService.onWynLaunchAccepted();
+                Log.i(TAG, "WYN_LAUNCH_COMMAND_ACCEPTED; waiting for Accessibility to confirm "
+                        + "WYN main screen; output=" + output);
                 pending.setResultCode(Activity.RESULT_OK);
-                Log.i(TAG, "WYN_START_ACCEPTED display=0; shellDurationMs="
-                        + (acceptedElapsed - commandStartedAt)
-                        + "; homeDeadlineInMs=" + HOME_DELAY_MS
-                        + "; restoreResult=" + intent.getStringExtra("restore_result")
-                        + "; homeBeforeWyn=" + intent.getBooleanExtra("home_accepted", false)
-                        + "; output=" + output);
             } catch (Throwable error) {
-                context.getSharedPreferences("media_autoplay", Context.MODE_PRIVATE).edit()
-                        .putString("automation_owner", "IDLE").commit();
+                flow.edit().putString("automation_owner", "IDLE").commit();
+                context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE).edit()
+                        .putBoolean("waiting_for_home_screen", false).commit();
                 pending.setResultCode(Activity.RESULT_CANCELED);
-                Log.e(TAG, "WYN root launch failed; no 30-second timer armed", error);
+                Log.e(TAG, "WYN launch failed; sequential flow aborted", error);
             } finally {
                 shell.destroy();
                 pending.finish();
