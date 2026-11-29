@@ -11,6 +11,7 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
+import android.media.session.MediaSession.QueueItem;
 import android.media.session.PlaybackState;
 import android.os.Build;
 import android.os.Bundle;
@@ -62,12 +63,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         session = new MediaSession(this, "MediaImLangSession");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() {
-                handler.post(() -> resumeOrStart("Android Auto play command"));
+                handler.post(() -> resumeOrStart("Android Auto play command", true));
             }
             @Override public void onPlayFromMediaId(String mediaId, Bundle extras) {
                 if (mediaId != null && mediaId.startsWith("silent_")) {
                     int index = parseTrackIndex(mediaId);
-                    handler.post(() -> playTrack(index, 0L, "Android Auto selected playlist item"));
+                    handler.post(() -> playTrack(index, 0L, "Android Auto selected playlist item", true));
                 }
             }
             @Override public void onPrepareFromMediaId(String mediaId, Bundle extras) {
@@ -77,11 +78,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             @Override public void onStop() { handler.post(() -> pauseSilent("Android Auto stop command")); }
             @Override public void onSkipToNext() {
                 handler.post(() -> playTrack((currentTrackIndex + 1) % playlistSize(),
-                        0L, "MediaSession NEXT"));
+                        0L, "MediaSession NEXT", true));
             }
             @Override public void onSkipToPrevious() {
                 handler.post(() -> playTrack((currentTrackIndex + playlistSize() - 1)
-                        % playlistSize(), 0L, "MediaSession PREVIOUS"));
+                        % playlistSize(), 0L, "MediaSession PREVIOUS", true));
             }
             @Override public void onSeekTo(long position) {
                 handler.post(() -> seekTo(position));
@@ -103,6 +104,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 .build());
         session.setActive(false);
         setSessionToken(session.getSessionToken());
+        publishQueue();
         setPausedState();
         startForeground(NOTIFICATION_ID, buildNotification());
         Log.i(TAG, "Persistent playlist MediaSession created; 3 x 30-minute silent MP4 tracks");
@@ -111,7 +113,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_NOTIFICATION_PLAY.equals(action)) {
-            handler.post(() -> resumeOrStart("phone media notification play button"));
+            handler.post(() -> resumeOrStart("phone media notification play button", true));
             return Service.START_STICKY;
         }
         if (ACTION_NOTIFICATION_PAUSE.equals(action)) {
@@ -127,7 +129,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         if (!externalSessionPresent && !playlistStartAttempted) {
             handler.postDelayed(() -> {
                 if (!externalSessionPresent && !playlistStartAttempted) {
-                    resumeOrStart("service started");
+                    resumeOrStart("service started", false);
                 }
             }, 1800L);
         }
@@ -160,7 +162,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         SilentMediaBrowserService service = instance;
         if (service != null) service.handler.post(() -> {
             if (!service.externalSessionPresent && !service.playlistStartAttempted) {
-                service.resumeOrStart("media-session access ready");
+                service.resumeOrStart("media-session access ready", false);
             }
         });
     }
@@ -205,14 +207,14 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         showMediaNotification();
         handler.postDelayed(() -> {
             if (!externalSessionPresent && !windowRunning) {
-                resumeOrStart("last external media session disappeared");
+                resumeOrStart("last external media session disappeared", false);
             }
         }, 700L);
     }
 
-    private void resumeOrStart(String reason) {
+    private void resumeOrStart(String reason, boolean manualRequest) {
         if (externalSessionPresent || windowRunning) return;
-        if (!hasSessionAccess()) {
+        if (!manualRequest && !hasSessionAccess()) {
             updateNotification("Cần bật quyền Truy cập thông báo");
             Log.w(TAG, "Silent playlist withheld: Notification Access is not granted");
             return;
@@ -232,12 +234,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 releasePlayer();
             }
         }
-        playTrack(currentTrackIndex, 0L, reason);
+        playTrack(currentTrackIndex, 0L, reason, manualRequest);
     }
 
-    private void playTrack(int index, long positionMs, String reason) {
+    private void playTrack(int index, long positionMs, String reason, boolean manualRequest) {
         if (externalSessionPresent) return;
-        if (!hasSessionAccess()) {
+        if (!manualRequest && !hasSessionAccess()) {
             updateNotification("Cần bật quyền Truy cập thông báo");
             return;
         }
@@ -251,7 +253,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     handler.post(() -> {
                         playlist = generated;
                         playlistPreparing = false;
-                        if (!externalSessionPresent) playTrack(index, positionMs, reason);
+                        if (!externalSessionPresent) playTrack(index, positionMs, reason, manualRequest);
                     });
                 } catch (Exception error) {
                     Log.e(TAG, "Unable to prepare silent MP4 playlist", error);
@@ -297,7 +299,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             });
             player.setOnCompletionListener(mediaPlayer -> {
                 Log.i(TAG, "Silent playlist track completed; advancing automatically");
-                playTrack((currentTrackIndex + 1) % playlistSize(), 0L, "automatic playlist advance");
+                playTrack((currentTrackIndex + 1) % playlistSize(), 0L, "automatic playlist advance", false);
             });
             player.setOnErrorListener((mediaPlayer, what, extra) -> {
                 Log.e(TAG, "Silent playlist playback error what=" + what + " extra=" + extra);
@@ -360,6 +362,22 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private int parseTrackIndex(String mediaId) {
         try { return Math.max(0, Integer.parseInt(mediaId.substring("silent_".length())) - 1); }
         catch (RuntimeException ignored) { return 0; }
+    }
+
+    private void publishQueue() {
+        if (session == null) return;
+        java.util.ArrayList<QueueItem> queue = new java.util.ArrayList<>(3);
+        for (int i = 0; i < 3; i++) {
+            android.media.MediaDescription description = new android.media.MediaDescription.Builder()
+                    .setMediaId(String.format(java.util.Locale.US, "silent_%02d", i + 1))
+                    .setTitle(String.format(java.util.Locale.US, "Media Im Lặng · %02d/03", i + 1))
+                    .setSubtitle("30 phút · Không âm thanh")
+                    .build();
+            queue.add(new QueueItem(description, i));
+        }
+        session.setQueueTitle("Playlist Media Im Lặng · 3 bài");
+        session.setQueue(queue);
+        Log.i(TAG, "MediaSession queue published items=" + queue.size());
     }
 
     private void updateMetadata() {
