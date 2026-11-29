@@ -284,8 +284,21 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     return;
                 }
                 long target = Math.max(0L, Math.min(positionMs, TRACK_DURATION_MS));
-                if (target > 0L) mediaPlayer.seekTo((int) target);
-                mediaPlayer.start();
+                try {
+                    if (target > 0L) mediaPlayer.seekTo((int) target);
+                    mediaPlayer.start();
+                    if (!mediaPlayer.isPlaying()) {
+                        throw new IllegalStateException("MediaPlayer.start returned without active playback");
+                    }
+                } catch (RuntimeException startError) {
+                    windowRunning = false;
+                    playlistStartAttempted = false;
+                    Log.e(TAG, "MediaPlayer prepared but failed to enter PLAYING state", startError);
+                    releasePlayer();
+                    if (session != null) session.setActive(false);
+                    setPausedState();
+                    return;
+                }
                 windowRunning = true;
                 playlistStartAttempted = true;
                 playbackStartedAt = SystemClock.elapsedRealtime();
@@ -293,8 +306,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 session.setActive(true);
                 publishPlaybackState(PlaybackState.STATE_PLAYING);
                 showMediaNotification();
-                Log.i(TAG, "Silent playlist track started index=" + (currentTrackIndex + 1)
-                        + "/" + playlist.size() + ", durationMs=" + TRACK_DURATION_MS
+                Log.i(TAG, "SILENT_PLAYBACK_CONFIRMED isPlaying=true track="
+                        + (currentTrackIndex + 1) + "/" + playlist.size()
+                        + ", durationMs=" + TRACK_DURATION_MS
                         + ", positionMs=" + target + ", reason=" + reason);
             });
             player.setOnCompletionListener(mediaPlayer -> {
@@ -306,6 +320,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 windowRunning = false;
                 playlistStartAttempted = false;
                 releasePlayer();
+                if (session != null) session.setActive(false);
                 setPausedState();
                 return true;
             });
