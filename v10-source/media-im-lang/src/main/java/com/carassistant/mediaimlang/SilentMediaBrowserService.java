@@ -77,9 +77,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             if (!windowRunning || player == null) return;
             try {
                 if (player.isPlaying()) {
-                    // Android extrapolates playback position from PlaybackState update time.
-                    // Poll only to detect an unexpected player stop, not to republish every second.
-                    handler.postDelayed(this, 5000L);
+                    // Keep the MediaSession playback heartbeat at the #42 cadence so
+                    // Android Auto continues routing steering-wheel transport keys.
+                    // This is local player-state publishing, not active-session polling.
+                    publishPlaybackState(PlaybackState.STATE_PLAYING);
+                    handler.postDelayed(this, 1000L);
                 } else {
                     windowRunning = false;
                     playlistStartAttempted = false;
