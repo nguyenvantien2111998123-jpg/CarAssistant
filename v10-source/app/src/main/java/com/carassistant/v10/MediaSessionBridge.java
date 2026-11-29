@@ -31,7 +31,6 @@ public final class MediaSessionBridge extends NotificationListenerService {
     private static final String TAG = "CarAssistantMedia";
     private static final String RESUME_PREFS = "carassistant_media_resume";
     private static final String LAST_PACKAGE = "last_media_package";
-    private static final String SILENT_MEDIA_PACKAGE = "com.carassistant.mediaimlang";
     // A single rolling checkpoint: frequent durable writes keep abrupt-power-loss recovery close to real time.
     private static final long CHECKPOINT_INTERVAL_MS = 5_000L;
     private static final String CHECKPOINT_PACKAGE = "checkpoint_package";
@@ -171,10 +170,6 @@ public final class MediaSessionBridge extends NotificationListenerService {
             MediaMetadata metadata = controller.getMetadata();
             PlaybackState state = controller.getPlaybackState();
             String packageName = controller.getPackageName();
-            if (SILENT_MEDIA_PACKAGE.equals(packageName)) {
-                Log.d(TAG, "Skipping durable restore checkpoint for Silent Media helper session");
-                return;
-            }
             String savedPackage = getCheckpointPackage(this);
             boolean sameSavedSource = TextUtils.isEmpty(savedPackage)
                     || savedPackage.equals(packageName);
@@ -261,10 +256,6 @@ public final class MediaSessionBridge extends NotificationListenerService {
         if (context == null) return null;
         String value = context.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
                 .getString(LAST_PACKAGE, null);
-        if (SILENT_MEDIA_PACKAGE.equals(value)) {
-            Log.i(TAG, "Ignoring legacy Silent Media value in last-known package preference");
-            return null;
-        }
         return TextUtils.isEmpty(value) ? null : value;
     }
 
@@ -322,10 +313,6 @@ public final class MediaSessionBridge extends NotificationListenerService {
         if (context == null) return null;
         String value = context.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
                 .getString(CHECKPOINT_PACKAGE, null);
-        if (SILENT_MEDIA_PACKAGE.equals(value)) {
-            Log.i(TAG, "Ignoring legacy Silent Media value in durable checkpoint; it is not restorable");
-            return null;
-        }
         return TextUtils.isEmpty(value) ? null : value;
     }
 
@@ -642,25 +629,9 @@ public final class MediaSessionBridge extends NotificationListenerService {
      * Prefer a real content session for steering actions. If no real app or
      * checkpoint session exists, fall back to Media Im Lang's playable silent playlist.
      */
+    /** Steering keys always target the currently selected ordinary media session. */
     private static MediaController getSteeringController() {
-        MediaController controller = activeController;
-        if (controller != null && !SILENT_MEDIA_PACKAGE.equals(controller.getPackageName())) {
-            return controller;
-        }
-        MediaController checkpoint = checkpointController;
-        if (checkpoint != null && !SILENT_MEDIA_PACKAGE.equals(checkpoint.getPackageName())) {
-            Log.i(TAG, "Steering bypassed silent keepalive and selected checkpoint source="
-                    + checkpoint.getPackageName());
-            return checkpoint;
-        }
-        if (controller != null && SILENT_MEDIA_PACKAGE.equals(controller.getPackageName())) {
-            // The silent helper now exposes a real three-item playlist with seek support.
-            // Use it only when no real source/checkpoint controller is available.
-            Log.i(TAG, "Steering fallback selected silent playlist source="
-                    + controller.getPackageName());
-            return controller;
-        }
-        return null;
+        return activeController;
     }
 
     /** Seek the active real media session to an absolute position in milliseconds. */
@@ -1125,11 +1096,8 @@ public final class MediaSessionBridge extends NotificationListenerService {
     }
 
     /** All external players follow one uniform MediaSession selection path. */
+    /** All media apps use the same PLAYING/PAUSED and metadata selection rules. */
     private static boolean isUsableExternalSession(MediaController controller) {
-        // Silent Media is a keepalive session for Android Auto discovery only.
-        // It must never become the content source mirrored or checkpointed by CarAsistant.
-        if (controller == null) return false;
-        if (SILENT_MEDIA_PACKAGE.equals(controller.getPackageName())) return false;
         return isUsableMirrorSession(controller);
     }
 
@@ -1139,48 +1107,37 @@ public final class MediaSessionBridge extends NotificationListenerService {
         MediaController checkpointCandidate = null;
         MediaController playingCandidate = null;
         MediaController activeCandidate = null;
-        MediaController silentFallbackCandidate = null;
         String checkpointPackage = getCheckpointPackage(this);
         if (checkpointPackage == null) checkpointPackage = getLastKnownPackage(this);
         String lastPackage = getLastKnownPackage(this);
+
         if (controllers != null) {
             for (MediaController candidate : controllers) {
                 if (candidate == null || getPackageName().equals(candidate.getPackageName())) continue;
-                PlaybackState candidateState = candidate.getPlaybackState();
-                String candidatePackage = candidate.getPackageName();
-                if (SILENT_MEDIA_PACKAGE.equals(candidatePackage)) {
-                    // Media Im Lang is a real live fallback player, but only when no
-                    // real phone media app has a usable PLAYING/PAUSED session.
-                    if (silentFallbackCandidate == null && isUsableMirrorSession(candidate)) {
-                        silentFallbackCandidate = candidate;
-                    }
-                    continue;
-                }
                 if (!isUsableExternalSession(candidate)) continue;
-                if (checkpointPackage != null
-                        && checkpointPackage.equals(candidatePackage)) {
+
+                String candidatePackage = candidate.getPackageName();
+                PlaybackState candidateState = candidate.getPlaybackState();
+                if (checkpointPackage != null && checkpointPackage.equals(candidatePackage)) {
                     checkpointCandidate = candidate;
                 }
                 if (savedCandidate == null && lastPackage != null
                         && lastPackage.equals(candidatePackage)) {
                     savedCandidate = candidate;
                 }
-                if (candidateState != null
-                        && candidateState.getState() == PlaybackState.STATE_PLAYING
-                        && playingCandidate == null) {
+                if (playingCandidate == null && candidateState != null
+                        && candidateState.getState() == PlaybackState.STATE_PLAYING) {
                     playingCandidate = candidate;
                 }
                 if (activeCandidate == null) activeCandidate = candidate;
             }
         }
-        // Prefer every usable real player (including PAUSED sessions). Media Im Lang
-        // is selected only as the final fallback, so its MP4 behaves like an ordinary
-        // media item without ever replacing a real app that is still playing/paused.
+
+        // Every media app follows one identical selection path.
         if (playingCandidate != null) chosen = playingCandidate;
         else if (savedCandidate != null) chosen = savedCandidate;
         else if (checkpointCandidate != null) chosen = checkpointCandidate;
-        else if (activeCandidate != null) chosen = activeCandidate;
-        else if (silentFallbackCandidate != null) chosen = silentFallbackCandidate;
+        else chosen = activeCandidate;
 
         MediaController previous = activeController;
         if (previous != chosen) {
@@ -1224,12 +1181,8 @@ public final class MediaSessionBridge extends NotificationListenerService {
             snapshot = Snapshot.empty();
         } else {
             try {
-                if (!SILENT_MEDIA_PACKAGE.equals(controller.getPackageName())) {
-                    getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE).edit()
-                            .putString(LAST_PACKAGE, controller.getPackageName()).apply();
-                } else {
-                    Log.d(TAG, "Silent Media is a live AA session, not the last real media app");
-                }
+                getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE).edit()
+                        .putString(LAST_PACKAGE, controller.getPackageName()).apply();
             } catch (RuntimeException error) {
                 Log.d(TAG, "Could not persist last media package", error);
             }
