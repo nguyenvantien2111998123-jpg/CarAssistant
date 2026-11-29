@@ -39,6 +39,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private static final String ROOT_ID = "media_im_lang_root";
     private static final long TRACK_DURATION_MS = 30L * 60L * 1000L;
     private static final long SEEK_STEP_MS = 15000L;
+    private static final long PREPARE_TIMEOUT_MS = 15000L;
     private static final String ACTION_NOTIFICATION_PLAY =
             "com.carassistant.mediaimlang.action.NOTIFICATION_PLAY";
     private static final String ACTION_NOTIFICATION_PAUSE =
@@ -63,6 +64,27 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private boolean playerPreparing;
     private String statusMessage = "Đang chờ phát playlist";
     private long playbackStartedAt;
+    private final Runnable playbackProgress = new Runnable() {
+        @Override public void run() {
+            if (!windowRunning || player == null) return;
+            try {
+                if (player.isPlaying()) {
+                    publishPlaybackState(PlaybackState.STATE_PLAYING);
+                    handler.postDelayed(this, 1000L);
+                } else {
+                    windowRunning = false;
+                    playlistStartAttempted = false;
+                    setPausedState();
+                    updateNotification("Phát đã dừng; có thể bấm Play để tiếp tục");
+                }
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Playback progress update failed", error);
+                windowRunning = false;
+                playlistStartAttempted = false;
+                setPausedState();
+            }
+        }
+    };
 
     @Override public void onCreate() {
         super.onCreate();
@@ -91,6 +113,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             @Override public void onSkipToPrevious() {
                 handler.post(() -> playTrack((currentTrackIndex + playlistSize() - 1)
                         % playlistSize(), 0L, "MediaSession PREVIOUS", true));
+            }
+            @Override public void onSkipToQueueItem(long id) {
+                handler.post(() -> playTrack((int) id, 0L, "MediaSession queue item", true));
             }
             @Override public void onSeekTo(long position) {
                 handler.post(() -> seekTo(position));
@@ -181,7 +206,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     static void onSessionAccessReady() {
         SilentMediaBrowserService service = instance;
         if (service != null) service.handler.post(() -> {
-            if (!service.externalSessionPresent && !service.playlistStartAttempted) {
+            if (!service.externalSessionPresent) {
+                service.playlistStartAttempted = false;
                 service.resumeOrStart("media-session access ready", false);
             }
         });
@@ -197,7 +223,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         if (service != null) service.handler.post(() -> {
             service.externalSessionPresent = false;
             service.pauseSilent("notification access disconnected");
+            service.handler.removeCallbacks(service.playbackProgress);
             service.releasePlayer();
+            // Reset the one-shot latch: reconnecting Notification Access must be
+            // able to start the playlist again after the watcher rebinds.
+            service.playlistStartAttempted = false;
             if (service.session != null) service.session.setActive(false);
             // Keep the paused session active so Android Auto can still discover the app.
             // Automatic fallback playback remains gated until session monitoring is restored.
@@ -251,7 +281,16 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void resumeOrStart(String reason, boolean manualRequest) {
-        if (externalSessionPresent || windowRunning) return;
+        if (externalSessionPresent) return;
+        if (windowRunning) {
+            try {
+                if (player != null && player.isPlaying()) return;
+            } catch (RuntimeException ignored) { }
+            windowRunning = false;
+            playlistStartAttempted = false;
+            handler.removeCallbacks(playbackProgress);
+            setPausedState();
+        }
         if (!manualRequest && !canAutoStart()) {
             statusMessage = hasSessionAccess()
                     ? "Đang ưu tiên ứng dụng media khác"
@@ -272,6 +311,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 playbackStartedAt = SystemClock.elapsedRealtime();
                 statusMessage = "Đang phát playlist";
                 publishPlaybackState(PlaybackState.STATE_PLAYING);
+                startPlaybackProgressUpdates();
                 showMediaNotification();
                 Log.i(TAG, "Silent playlist resumed at track=" + (currentTrackIndex + 1)
                         + ", positionMs=" + safeCurrentPosition());
@@ -329,16 +369,19 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             currentTrackIndex = Math.floorMod(index, playlist.size());
             File source = playlist.get(currentTrackIndex);
             releasePlayer();
-            player = new MediaPlayer();
+            final MediaPlayer candidate = new MediaPlayer();
+            player = candidate;
             playerPrepared = false;
             playerPreparing = true;
-            player.setAudioAttributes(new AudioAttributes.Builder()
+            candidate.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build());
-            player.setVolume(0f, 0f);
-            player.setDataSource(source.getAbsolutePath());
-            player.setOnPreparedListener(mediaPlayer -> {
+            candidate.setVolume(0f, 0f);
+            candidate.setDataSource(source.getAbsolutePath());
+            candidate.setOnPreparedListener(mediaPlayer -> {
+                if (player != candidate) return;
+                handler.removeCallbacksAndMessages(null);
                 playerPreparing = false;
                 playerPrepared = true;
                 if (externalSessionPresent) {
@@ -371,17 +414,22 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 updateMetadata();
                 session.setActive(true);
                 publishPlaybackState(PlaybackState.STATE_PLAYING);
+                startPlaybackProgressUpdates();
                 showMediaNotification();
                 Log.i(TAG, "SILENT_PLAYBACK_CONFIRMED isPlaying=true track="
                         + (currentTrackIndex + 1) + "/" + playlist.size()
                         + ", durationMs=" + TRACK_DURATION_MS
                         + ", positionMs=" + target + ", reason=" + reason);
             });
-            player.setOnCompletionListener(mediaPlayer -> {
+            candidate.setOnCompletionListener(mediaPlayer -> {
+                if (player != candidate) return;
+                handler.removeCallbacks(playbackProgress);
                 Log.i(TAG, "Silent playlist track completed; advancing automatically");
                 playTrack((currentTrackIndex + 1) % playlistSize(), 0L, "automatic playlist advance", false);
             });
-            player.setOnErrorListener((mediaPlayer, what, extra) -> {
+            candidate.setOnErrorListener((mediaPlayer, what, extra) -> {
+                if (player != candidate) return;
+                handler.removeCallbacks(playbackProgress);
                 Log.e(TAG, "Silent playlist playback error what=" + what + " extra=" + extra);
                 windowRunning = false;
                 playlistStartAttempted = false;
@@ -392,7 +440,17 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 setPausedState();
                 return true;
             });
-            player.prepareAsync();
+            handler.postDelayed(() -> {
+                if (player == candidate && playerPreparing) {
+                    Log.e(TAG, "MediaPlayer prepare timed out after " + PREPARE_TIMEOUT_MS + "ms");
+                    playlistStartAttempted = false;
+                    statusMessage = "MP4 không chuẩn bị xong sau 15 giây; có thể thử Play lại";
+                    releasePlayer();
+                    setPausedState();
+                    updateNotification(statusMessage);
+                }
+            }, PREPARE_TIMEOUT_MS);
+            candidate.prepareAsync();
         } catch (Exception error) {
             playerPreparing = false;
             playerPrepared = false;
@@ -406,6 +464,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void pauseSilent(String reason) {
+        handler.removeCallbacks(playbackProgress);
         boolean wasRunning = windowRunning;
         if (player != null) {
             try { if (player.isPlaying()) player.pause(); } catch (RuntimeException ignored) { }
@@ -417,6 +476,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         }
         if (session != null) session.setActive(!externalSessionPresent);
         if (!externalSessionPresent) showMediaNotification();
+    }
+
+    private void startPlaybackProgressUpdates() {
+        handler.removeCallbacks(playbackProgress);
+        handler.postDelayed(playbackProgress, 1000L);
     }
 
     private void seekBy(long offsetMs) {
@@ -488,6 +552,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                 | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+                | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM
+                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PREPARE_FROM_MEDIA_ID
                 | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_FAST_FORWARD
                 | PlaybackState.ACTION_REWIND;
         session.setPlaybackState(new PlaybackState.Builder()
@@ -508,6 +574,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void releasePlayer() {
+        handler.removeCallbacks(playbackProgress);
         playerPrepared = false;
         playerPreparing = false;
         if (player != null) {
