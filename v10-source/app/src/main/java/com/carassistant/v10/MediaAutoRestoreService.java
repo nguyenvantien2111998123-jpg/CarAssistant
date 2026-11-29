@@ -211,6 +211,7 @@ public final class MediaAutoRestoreService extends Service {
                 .putBoolean("content_restore_requested", false)
                 .putBoolean("pending_projection_restore", false)
                 .putBoolean("mini_engine_active", false)
+                .putString("automation_owner", "HOME_HANDOFF")
                 .putBoolean("accessibility_selection_done", true)
                 .remove("target_package")
                 .remove("query")
@@ -219,6 +220,7 @@ public final class MediaAutoRestoreService extends Service {
                 .remove("search_submitted_at")
                 .remove("youtube_history_stage")
                 .apply();
+        MediaPlaybackAccessibilityService.stopAutomationForHandoff();
         Log.i(TAG, "PHONE_AUTOMATION_STOPPED reason=" + reason
                 + "; checkpoint recovery is finished");
     }
@@ -409,6 +411,8 @@ public final class MediaAutoRestoreService extends Service {
         Log.i(TAG, "Visible media pane prewarm at AA connect=" + paneWarm);
         getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
                 .putBoolean("media_projection_ready", false)
+                .putString("automation_owner", "MEDIA_RESTORE")
+                .putBoolean("home_wyn_receiver_claimed", false)
                 .remove("media_projection_package")
                 .remove("media_projection_component")
                 .apply();
