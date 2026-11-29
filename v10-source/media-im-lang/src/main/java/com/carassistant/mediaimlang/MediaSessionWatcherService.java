@@ -83,7 +83,7 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
             MediaSession.Token token = controller.getSessionToken();
             activeTokens.add(token);
             if (callbacks.containsKey(token)) {
-                controllers.put(token, controller);
+                // Keep the controller instance that owns the registered callback.
                 continue;
             }
 
