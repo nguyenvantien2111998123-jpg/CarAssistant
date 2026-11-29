@@ -42,6 +42,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             "com.carassistant.mediaimlang.action.NOTIFICATION_PLAY";
     private static final String ACTION_NOTIFICATION_PAUSE =
             "com.carassistant.mediaimlang.action.NOTIFICATION_PAUSE";
+    private static final String ACTION_NOTIFICATION_NEXT =
+            "com.carassistant.mediaimlang.action.NOTIFICATION_NEXT";
+    private static final String ACTION_NOTIFICATION_PREVIOUS =
+            "com.carassistant.mediaimlang.action.NOTIFICATION_PREVIOUS";
 
     private static volatile SilentMediaBrowserService instance;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -54,6 +58,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private boolean windowRunning;
     private boolean playlistPreparing;
     private boolean playlistStartAttempted;
+    private boolean playerPrepared;
+    private boolean playerPreparing;
+    private String statusMessage = "Đang chờ phát playlist";
     private long playbackStartedAt;
 
     @Override public void onCreate() {
@@ -102,7 +109,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 .putString(android.media.MediaMetadata.METADATA_KEY_ALBUM, "Playlist media nền")
                 .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, TRACK_DURATION_MS)
                 .build());
-        session.setActive(false);
+        // Publish a paused-but-active session immediately so Android Auto can discover
+        // the media app before the first MP4 has finished preparing.
+        session.setActive(true);
         setSessionToken(session.getSessionToken());
         publishQueue();
         setPausedState();
@@ -118,6 +127,16 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         }
         if (ACTION_NOTIFICATION_PAUSE.equals(action)) {
             handler.post(() -> pauseSilent("phone media notification pause button"));
+            return Service.START_STICKY;
+        }
+        if (ACTION_NOTIFICATION_NEXT.equals(action)) {
+            handler.post(() -> playTrack((currentTrackIndex + 1) % playlistSize(),
+                    0L, "phone media notification next button", true));
+            return Service.START_STICKY;
+        }
+        if (ACTION_NOTIFICATION_PREVIOUS.equals(action)) {
+            handler.post(() -> playTrack((currentTrackIndex + playlistSize() - 1) % playlistSize(),
+                    0L, "phone media notification previous button", true));
             return Service.START_STICKY;
         }
         if (intent != null && "com.carassistant.v10.ACTION_AA_DISCONNECTED".equals(action)) {
@@ -179,8 +198,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             service.pauseSilent("notification access disconnected");
             service.releasePlayer();
             if (service.session != null) service.session.setActive(false);
-            service.updateNotification("Cần bật quyền Truy cập thông báo");
-            Log.w(TAG, "Media session monitoring unavailable; fallback session deactivated");
+            // Keep the paused session active so Android Auto can still discover the app.
+            // Automatic fallback playback remains gated until session monitoring is restored.
+            if (service.session != null) service.session.setActive(true);
+            service.statusMessage = "Cần bật quyền Truy cập thông báo để tự phát an toàn";
+            service.updateNotification(service.statusMessage);
+            Log.w(TAG, "Media session monitoring unavailable; session kept active, auto-play gated");
         });
     }
 
@@ -219,11 +242,17 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             Log.w(TAG, "Silent playlist withheld: Notification Access is not granted");
             return;
         }
-        if (player != null) {
+        if (player != null && playerPreparing) {
+            statusMessage = "Đang chuẩn bị file MP4 im lặng";
+            updateNotification(statusMessage);
+            return;
+        }
+        if (player != null && playerPrepared) {
             try {
                 player.start();
                 windowRunning = true;
                 playbackStartedAt = SystemClock.elapsedRealtime();
+                statusMessage = "Đang phát playlist";
                 publishPlaybackState(PlaybackState.STATE_PLAYING);
                 showMediaNotification();
                 Log.i(TAG, "Silent playlist resumed at track=" + (currentTrackIndex + 1)
@@ -233,6 +262,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 Log.w(TAG, "Unable to resume current silent track; preparing again", error);
                 releasePlayer();
             }
+        } else if (player != null) {
+            releasePlayer();
         }
         playTrack(currentTrackIndex, 0L, reason, manualRequest);
     }
@@ -247,12 +278,16 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             if (playlistPreparing) return;
             playlistPreparing = true;
             playlistStartAttempted = true;
+            statusMessage = "Đang tạo playlist MP4 im lặng";
+            updateNotification(statusMessage);
             playlistExecutor.execute(() -> {
                 try {
                     List<File> generated = SilentMp4Factory.getPlaylist(this);
                     handler.post(() -> {
                         playlist = generated;
                         playlistPreparing = false;
+                        statusMessage = "Đã tạo playlist, đang khởi tạo trình phát";
+                        updateNotification(statusMessage);
                         if (!externalSessionPresent) playTrack(index, positionMs, reason, manualRequest);
                     });
                 } catch (Exception error) {
@@ -260,7 +295,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     handler.post(() -> {
                         playlistPreparing = false;
                         playlistStartAttempted = false;
-                        updateNotification("Không tạo được playlist MP4 im lặng");
+                        statusMessage = "Lỗi tạo playlist MP4: " + error.getClass().getSimpleName()
+                                + " - " + String.valueOf(error.getMessage());
+                        updateNotification(statusMessage);
                     });
                 }
             });
@@ -272,6 +309,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             File source = playlist.get(currentTrackIndex);
             releasePlayer();
             player = new MediaPlayer();
+            playerPrepared = false;
+            playerPreparing = true;
             player.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -279,6 +318,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             player.setVolume(0f, 0f);
             player.setDataSource(source.getAbsolutePath());
             player.setOnPreparedListener(mediaPlayer -> {
+                playerPreparing = false;
+                playerPrepared = true;
                 if (externalSessionPresent) {
                     releasePlayer();
                     return;
@@ -293,7 +334,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 } catch (RuntimeException startError) {
                     windowRunning = false;
                     playlistStartAttempted = false;
+                    statusMessage = "Không phát được MP4: " + startError.getClass().getSimpleName()
+                            + " - " + String.valueOf(startError.getMessage());
                     Log.e(TAG, "MediaPlayer prepared but failed to enter PLAYING state", startError);
+                    updateNotification(statusMessage);
                     releasePlayer();
                     if (session != null) session.setActive(false);
                     setPausedState();
@@ -301,6 +345,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 }
                 windowRunning = true;
                 playlistStartAttempted = true;
+                statusMessage = "Đang phát playlist";
                 playbackStartedAt = SystemClock.elapsedRealtime();
                 updateMetadata();
                 session.setActive(true);
@@ -319,6 +364,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 Log.e(TAG, "Silent playlist playback error what=" + what + " extra=" + extra);
                 windowRunning = false;
                 playlistStartAttempted = false;
+                statusMessage = "Lỗi giải mã MP4 (what=" + what + ", extra=" + extra + ")";
+                updateNotification(statusMessage);
                 releasePlayer();
                 if (session != null) session.setActive(false);
                 setPausedState();
@@ -326,9 +373,13 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             });
             player.prepareAsync();
         } catch (Exception error) {
+            playerPreparing = false;
+            playerPrepared = false;
             Log.e(TAG, "Unable to create or play silent playlist", error);
             playlistStartAttempted = false;
-            updateNotification("Không tạo/phát được playlist MP4 im lặng");
+            statusMessage = "Không tạo/phát được MP4: " + error.getClass().getSimpleName()
+                    + " - " + String.valueOf(error.getMessage());
+            updateNotification(statusMessage);
             setPausedState();
         }
     }
@@ -343,7 +394,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             setPausedState();
             Log.i(TAG, "Silent playlist paused: " + reason + ", positionMs=" + safeCurrentPosition());
         }
-        if (session != null) session.setActive(!externalSessionPresent && hasSessionAccess());
+        if (session != null) session.setActive(!externalSessionPresent);
         if (!externalSessionPresent) showMediaNotification();
     }
 
@@ -435,6 +486,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void releasePlayer() {
+        playerPrepared = false;
+        playerPreparing = false;
         if (player != null) {
             try { player.setOnPreparedListener(null); } catch (RuntimeException ignored) { }
             try { player.setOnCompletionListener(null); } catch (RuntimeException ignored) { }
@@ -478,17 +531,23 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 .setContentText(playing
                         ? String.format(java.util.Locale.US, "Đang phát playlist · %02d/03",
                                 currentTrackIndex + 1)
-                        : "Đã tạm dừng · Playlist media nền")
+                        : statusMessage)
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
-                .addAction(primaryAction);
+                .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_media_previous, "Trước",
+                        notificationAction(ACTION_NOTIFICATION_PREVIOUS, 6106)).build())
+                .addAction(primaryAction)
+                .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_media_next, "Tiếp",
+                        notificationAction(ACTION_NOTIFICATION_NEXT, 6107)).build());
 
         if (session != null) {
             builder.setStyle(new Notification.MediaStyle()
                     .setMediaSession(session.getSessionToken())
-                    .setShowActionsInCompactView(0));
+                    .setShowActionsInCompactView(0, 1, 2));
         }
         return builder.build();
     }
@@ -506,6 +565,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             stopForeground(true);
             return;
         }
+        statusMessage = text == null || text.trim().isEmpty()
+                ? "Đã tạm dừng · Playlist media nền" : text;
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification());
     }
