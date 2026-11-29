@@ -117,6 +117,8 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
 
     private boolean isWaitingForWynHome() {
         return getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
+                .getBoolean("enabled", true)
+                && getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
                 .getBoolean("waiting_for_home_screen", false)
                 && "WYN_LOADING".equals(getSharedPreferences("media_autoplay", MODE_PRIVATE)
                 .getString("automation_owner", "IDLE"));
@@ -124,6 +126,8 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
 
     private boolean isWynActive() {
         return getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
+                .getBoolean("enabled", true)
+                && getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
                 .getBoolean("background_after_load", false)
                 && "WYN_ACTIVE".equals(getSharedPreferences("media_autoplay", MODE_PRIVATE)
                 .getString("automation_owner", "IDLE"));
