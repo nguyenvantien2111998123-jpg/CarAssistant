@@ -432,7 +432,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 playTrack((currentTrackIndex + 1) % playlistSize(), 0L, "automatic playlist advance", false);
             });
             candidate.setOnErrorListener((mediaPlayer, what, extra) -> {
-                if (player != candidate) return;
+                if (player != candidate) return true;
                 handler.removeCallbacks(playbackProgress);
                 Log.e(TAG, "Silent playlist playback error what=" + what + " extra=" + extra);
                 windowRunning = false;
