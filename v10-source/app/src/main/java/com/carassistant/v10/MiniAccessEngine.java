@@ -87,6 +87,11 @@ public final class MiniAccessEngine {
             if (!running || inFlight) return;
 
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            if (isHandoffOwned(prefs)) {
+                stop();
+                Log.i(TAG, "Visual media automation stopped: Home/WYN owns Accessibility");
+                return;
+            }
             String packageName = prefs.getString("target_package", "");
             String query = prefs.getString("query", "");
             String phase = prefs.getString("phase", "");
@@ -176,12 +181,18 @@ public final class MiniAccessEngine {
 
     private boolean requestStillPending(int expectedDisplayId) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (isHandoffOwned(prefs)) return false;
         return expectedPackage.equals(prefs.getString("target_package", ""))
                 && expectedQuery.equals(prefs.getString("query", ""))
                 && "search".equals(prefs.getString("phase", ""))
                 && expectedDisplayId == prefs.getInt("target_display_id", -1)
                 && projectionSession != null && projectionSession.isActive()
                 && projectionSession.getDisplayId() == expectedDisplayId;
+    }
+
+    private static boolean isHandoffOwned(SharedPreferences prefs) {
+        String owner = prefs.getString("automation_owner", "IDLE");
+        return "HOME_HANDOFF".equals(owner) || "WYN_ACTIVE".equals(owner);
     }
 
     private void scheduleRetry() {
