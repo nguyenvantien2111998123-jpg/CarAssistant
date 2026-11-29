@@ -12,6 +12,13 @@ command -v ffmpeg >/dev/null 2>&1 || {
 
 for n in 01 02 03; do
   output="$ASSET_DIR/track${n}.mp4"
+  if [[ -s "$output" ]]; then
+    existing_duration="$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$output" 2>/dev/null || echo 0)"
+    if awk -v d="$existing_duration" 'BEGIN { if (d >= 1799 && d <= 1801) exit 0; exit 1 }'; then
+      echo "Bundled track ${n} already valid: ${existing_duration}s"
+      continue
+    fi
+  fi
   ffmpeg -hide_banner -loglevel error -y \
     -f lavfi -i anullsrc=r=44100:cl=mono -t 1800 \
     -c:a aac -profile:a aac_low -b:a 8k -movflags +faststart \
