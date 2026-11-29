@@ -241,10 +241,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             // Reset the one-shot latch: reconnecting Notification Access must be
             // able to start the playlist again after the watcher rebinds.
             service.playlistStartAttempted = false;
-            if (service.session != null) service.session.setActive(false);
-            // Keep the paused session active so Android Auto can still discover the app.
-            // Automatic fallback playback remains gated until session monitoring is restored.
-            if (service.session != null) service.session.setActive(true);
+            // pauseSilent() already leaves the session active when no external
+            // session is present. Do not deactivate/reactivate it back-to-back:
+            // that creates needless MediaSession state churn during listener recovery.
             service.statusMessage = "Cần bật quyền Truy cập thông báo để tự phát an toàn";
             service.updateNotification(service.statusMessage);
             Log.w(TAG, "Media session monitoring unavailable; session kept active, auto-play gated");
