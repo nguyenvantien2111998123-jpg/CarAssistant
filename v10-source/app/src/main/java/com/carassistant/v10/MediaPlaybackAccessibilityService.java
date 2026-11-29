@@ -20,7 +20,7 @@ import java.util.Locale;
  * Best-effort media auto-play fallback for apps that expose their search results
  * through Android accessibility. The user must explicitly enable this service.
  */
-public final class MediaPlaybackAccessibilityService extends AccessibilityService {
+public class MediaPlaybackAccessibilityService extends AccessibilityService {
     private static volatile MediaPlaybackAccessibilityService activeService;
 
     /** Return the source app to the background only if it is still the foreground app. */

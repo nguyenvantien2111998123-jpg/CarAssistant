@@ -1,6 +1,5 @@
 package com.carassistant.v10;
 
-import android.accessibilityservice.AccessibilityService;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -12,7 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
  * WYN phase owner. The 30-second timer starts only after Accessibility observes
  * WYN's foreground MainActivity/content and confirms that WYN remains foreground.
  */
-public final class WynPopupAccessibilityService extends AccessibilityService {
+public final class WynPopupAccessibilityService extends MediaPlaybackAccessibilityService {
     private static final String TAG = "CarAsistantWYN";
     private static final String WYN_PACKAGE = "com.wynauto.wyn";
     private static final long HOME_DELAY_MS = 30000L;
@@ -101,6 +100,7 @@ public final class WynPopupAccessibilityService extends AccessibilityService {
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        super.onAccessibilityEvent(event);
         if (event == null || event.getPackageName() == null) return;
         String packageName = event.getPackageName().toString();
         if (!WYN_PACKAGE.equals(packageName)) return;
@@ -117,6 +117,8 @@ public final class WynPopupAccessibilityService extends AccessibilityService {
 
     private boolean isWaitingForWynHome() {
         return getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
+                .getBoolean("enabled", true)
+                && getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
                 .getBoolean("waiting_for_home_screen", false)
                 && "WYN_LOADING".equals(getSharedPreferences("media_autoplay", MODE_PRIVATE)
                 .getString("automation_owner", "IDLE"));
@@ -124,6 +126,8 @@ public final class WynPopupAccessibilityService extends AccessibilityService {
 
     private boolean isWynActive() {
         return getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
+                .getBoolean("enabled", true)
+                && getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
                 .getBoolean("background_after_load", false)
                 && "WYN_ACTIVE".equals(getSharedPreferences("media_autoplay", MODE_PRIVATE)
                 .getString("automation_owner", "IDLE"));
@@ -157,6 +161,7 @@ public final class WynPopupAccessibilityService extends AccessibilityService {
     }
 
     @Override public void onInterrupt() {
+        super.onInterrupt();
         // Persisted WYN deadline is resumed if Android reconnects the service.
     }
 

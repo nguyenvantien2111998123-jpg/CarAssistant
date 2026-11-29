@@ -224,7 +224,19 @@ public final class V10SettingsActivity extends Activity {
             body.addView(autoplayHint, params(-1, -2));
         });
 
-        addSection("HIỂN THỊ WYN", "Tùy chỉnh kích thước nút Touch và popup WYN trên thẻ media", body -> {
+        addSection("HIỂN THỊ WYN", "Bật/tắt quy trình WYN và tùy chỉnh popup", body -> {
+            android.content.SharedPreferences wynAutomation =
+                    getSharedPreferences("wyn_auto_start", MODE_PRIVATE);
+            Switch wynAutomationSwitch = new Switch(this);
+            wynAutomationSwitch.setText("Tự động mở WYN sau khi khôi phục media");
+            wynAutomationSwitch.setTextColor(Color.WHITE);
+            wynAutomationSwitch.setTextSize(14);
+            wynAutomationSwitch.setPadding(dp(4), dp(10), dp(4), dp(10));
+            wynAutomationSwitch.setChecked(wynAutomation.getBoolean("enabled", true));
+            wynAutomationSwitch.setOnCheckedChangeListener((button, checked) ->
+                    wynAutomation.edit().putBoolean("enabled", checked).apply());
+            body.addView(wynAutomationSwitch, params(-1, -2));
+
             android.content.SharedPreferences wynPrefs =
                     getSharedPreferences("wyn_display_settings", MODE_PRIVATE);
 
@@ -350,11 +362,11 @@ public final class V10SettingsActivity extends Activity {
 
             addButton(body, "CẤP QUYỀN MICRO", () ->
                     requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 4102));
-            addButton(body, "MỞ QUYỀN TRỢ NĂNG MEDIA AUTO PLAY", this::openAccessibilitySettings);
+            addButton(body, "BẬT TRỢ NĂNG CARASISTANT", this::openAccessibilitySettings);
             addButton(body, "MỞ QUYỀN TRUY CẬP THÔNG BÁO / MEDIA", this::openNotificationAccessSettings);
 
             TextView mediaHint = text(
-                    "Để trợ lý tự chọn kết quả và bấm Phát trong YouTube/Zing MP3, mở Trợ năng và bật dịch vụ “CarAsistant Media Auto Play”. Android yêu cầu người dùng tự bật quyền này; ứng dụng không thể tự cấp.",
+                    "Chỉ cần bật một dịch vụ “CarAsistant” trong cài đặt Trợ năng Android. Sau đó, chọn riêng từng tính năng muốn dùng bằng các công tắc trong cài đặt CarAsistant. Android yêu cầu người dùng tự bật quyền; ứng dụng không thể tự cấp.",
                     13, Color.LTGRAY);
             mediaHint.setPadding(dp(4), dp(10), dp(4), dp(8));
             body.addView(mediaHint, params(-1, -2));
@@ -788,7 +800,7 @@ public final class V10SettingsActivity extends Activity {
         String enabled = Settings.Secure.getString(getContentResolver(),
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (enabled == null) return false;
-        String expected = new ComponentName(this, MediaPlaybackAccessibilityService.class).flattenToString();
+        String expected = new ComponentName(this, WynPopupAccessibilityService.class).flattenToString();
         for (String item : enabled.split(":")) {
             ComponentName component = ComponentName.unflattenFromString(item);
             if (component != null && expected.equals(component.flattenToString())) return true;
@@ -827,7 +839,7 @@ public final class V10SettingsActivity extends Activity {
         permissionGuideStatus.setText(
                 "Micro: " + (runtime ? "ĐÃ CẤP" : "CẦN CẤP")
                 + "\nTruy cập thông báo / Media Session: " + (notification ? "ĐÃ CẤP" : "CẦN BẬT")
-                + "\nTrợ năng Media Auto Play: " + (accessibility ? "ĐÃ BẬT" : "TÙY CHỌN – CẦN BẬT")
+                + "\nTrợ năng CarAsistant: " + (accessibility ? "ĐÃ BẬT" : "CẦN BẬT")
                 + "\nRoot / LSPosed: bật thủ công trong ứng dụng quản lý root và LSPosed.");
         permissionGuideAction.setText(!runtime ? "CẤP QUYỀN MICRO"
                 : !notification ? "MỞ CÀI ĐẶT TRUY CẬP MEDIA"

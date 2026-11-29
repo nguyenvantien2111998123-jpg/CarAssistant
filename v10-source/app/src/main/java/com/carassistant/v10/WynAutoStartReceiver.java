@@ -20,6 +20,13 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
             Log.w(TAG, "Rejecting WYN launch: media/Home handoff is not owner");
             return;
         }
+        if (!context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE)
+                .getBoolean("enabled", true)) {
+            flow.edit().putString("automation_owner", "IDLE")
+                    .putBoolean("home_wyn_receiver_claimed", false).commit();
+            Log.i(TAG, "WYN automation disabled in CarAsistant settings; skipping WYN launch");
+            return;
+        }
         flow.edit().putString("automation_owner", "WYN_LOADING").commit();
         context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE).edit()
                 .putBoolean("background_after_load", false)
