@@ -196,7 +196,8 @@ public final class MiniAccessEngine {
 
     private static boolean isHandoffOwned(SharedPreferences prefs) {
         String owner = prefs.getString("automation_owner", "IDLE");
-        return "HOME_HANDOFF".equals(owner) || "WYN_ACTIVE".equals(owner);
+        return "HOME_HANDOFF".equals(owner) || "WYN_LOADING".equals(owner)
+                || "WYN_ACTIVE".equals(owner);
     }
 
     private void scheduleRetry() {
