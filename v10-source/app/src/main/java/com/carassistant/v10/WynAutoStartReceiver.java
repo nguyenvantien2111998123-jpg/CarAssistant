@@ -15,6 +15,9 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !ACTION.equals(intent.getAction())) return;
+        context.getSharedPreferences("media_autoplay", Context.MODE_PRIVATE).edit()
+                .putString("automation_owner", "WYN_ACTIVE")
+                .commit();
         context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE).edit()
                 .putBoolean("background_after_load", false)
                 .remove("requested_at")
@@ -51,6 +54,8 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
                         + "; homeBeforeWyn=" + intent.getBooleanExtra("home_accepted", false)
                         + "; output=" + output);
             } catch (Throwable error) {
+                context.getSharedPreferences("media_autoplay", Context.MODE_PRIVATE).edit()
+                        .putString("automation_owner", "IDLE").commit();
                 pending.setResultCode(Activity.RESULT_CANCELED);
                 Log.e(TAG, "WYN root launch failed; no 30-second timer armed", error);
             } finally {
