@@ -145,7 +145,17 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         publishQueue();
         setPausedState();
         startForeground(NOTIFICATION_ID, buildNotification());
-        Log.i(TAG, "Persistent playlist MediaSession created; 3 x 30-minute silent MP4 tracks");
+        // Android Auto may bind this MediaBrowserService without calling onStartCommand.
+        // Start playback from the bind-created service too, after checking other sessions.
+        handler.postDelayed(() -> {
+            if (externalSessionPresent) return;
+            if (hasExternalSessionNow()) {
+                onExternalSessionChanged(true);
+            } else {
+                resumeOrStart("MediaBrowserService connected", false);
+            }
+        }, 2200L);
+        Log.i(TAG, "Persistent playlist MediaSession created; 3 bundled 30-minute silent MP4 tracks");
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -251,6 +261,48 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
      * as a safe fallback: start only when no music playback is currently audible.
      * Full paused-session priority still requires Notification Access.
      */
+    private boolean hasExternalSessionNow() {
+        if (hasSessionAccess()) {
+            try {
+                android.media.session.MediaSessionManager manager =
+                        getSystemService(android.media.session.MediaSessionManager.class);
+                if (manager != null) {
+                    List<android.media.session.MediaController> controllers =
+                            manager.getActiveSessions(new ComponentName(
+                                    this, MediaSessionWatcherService.class));
+                    for (android.media.session.MediaController controller : controllers) {
+                        String packageName = controller.getPackageName();
+                        if (getPackageName().equals(packageName)
+                                || "com.carassistant.v10".equals(packageName)
+                                || "com.google.android.projection.gearhead".equals(packageName)) {
+                            continue;
+                        }
+                        PlaybackState state = controller.getPlaybackState();
+                        if (state == null) continue;
+                        int value = state.getState();
+                        boolean live = value == PlaybackState.STATE_PLAYING
+                                || value == PlaybackState.STATE_PAUSED
+                                || value == PlaybackState.STATE_BUFFERING
+                                || value == PlaybackState.STATE_CONNECTING
+                                || value == PlaybackState.STATE_FAST_FORWARDING
+                                || value == PlaybackState.STATE_REWINDING;
+                        android.media.MediaMetadata metadata = controller.getMetadata();
+                        boolean hasMetadata = metadata != null
+                                && (metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_TITLE)
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID));
+                        if (live && hasMetadata) return true;
+                    }
+                    return false;
+                }
+            } catch (SecurityException | RuntimeException error) {
+                Log.w(TAG, "Unable to inspect external MediaSessions during service bind", error);
+            }
+        }
+        AudioManager audio = getSystemService(AudioManager.class);
+        return audio != null && audio.isMusicActive();
+    }
+
     private boolean canAutoStart() {
         if (externalSessionPresent) return false;
         if (hasSessionAccess()) return true;
