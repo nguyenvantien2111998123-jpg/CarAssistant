@@ -66,6 +66,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private long pendingPositionMs;
     private String pendingReason;
     private boolean pendingManualRequest;
+    private boolean pauseRequested;
     private String statusMessage = "Đang chờ phát playlist";
     private long playbackStartedAt;
     private Runnable prepareTimeoutTask;
@@ -148,7 +149,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         // Android Auto may bind this MediaBrowserService without calling onStartCommand.
         // Start playback from the bind-created service too, after checking other sessions.
         handler.postDelayed(() -> {
-            if (externalSessionPresent) return;
+            if (externalSessionPresent || playlistStartAttempted || playlistPreparing || windowRunning) return;
             if (hasExternalSessionNow()) {
                 onExternalSessionChanged(true);
             } else {
@@ -218,6 +219,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         SilentMediaBrowserService service = instance;
         if (service != null) service.handler.post(() -> {
             if (!service.externalSessionPresent) {
+                service.pauseRequested = false;
                 service.playlistStartAttempted = false;
                 service.resumeOrStart("media-session access ready", false);
             }
@@ -315,6 +317,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         externalSessionPresent = present;
         Log.i(TAG, "External media session present=" + present);
         if (present) {
+            pauseRequested = true;
             pauseSilent("real media session has priority");
             releasePlayer();
             if (session != null) session.setActive(false);
@@ -323,6 +326,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         }
 
         playlistStartAttempted = false;
+        pauseRequested = false;
         if (session != null) session.setActive(true);
         statusMessage = "Không còn ứng dụng media khác; đang khởi động playlist";
         showMediaNotification();
@@ -344,6 +348,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void resumeOrStart(String reason, boolean manualRequest) {
         if (externalSessionPresent) return;
+        if (manualRequest) pauseRequested = false;
         if (windowRunning) {
             try {
                 if (player != null && player.isPlaying()) return;
@@ -470,6 +475,13 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     releasePlayer();
                     return;
                 }
+                if (pauseRequested) {
+                    windowRunning = false;
+                    statusMessage = "Đã tạm dừng trước khi MP4 sẵn sàng";
+                    setPausedState();
+                    Log.i(TAG, "Prepared MP4 kept paused because Pause was requested during prepare");
+                    return;
+                }
                 long target = Math.max(0L, Math.min(positionMs, TRACK_DURATION_MS));
                 try {
                     if (target > 0L) mediaPlayer.seekTo((int) target);
@@ -553,11 +565,13 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void requestNextTrack(String reason) {
+        pauseRequested = false;
         int base = requestedTrackIndex();
         playTrack((base + 1) % 3, 0L, reason, true);
     }
 
     private void requestPreviousTrack(String reason) {
+        pauseRequested = false;
         int base = requestedTrackIndex();
         playTrack((base + 2) % 3, 0L, reason, true);
     }
@@ -570,6 +584,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void pauseSilent(String reason) {
+        pauseRequested = true;
         handler.removeCallbacks(playbackProgress);
         boolean wasRunning = windowRunning;
         if (player != null) {
