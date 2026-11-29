@@ -402,8 +402,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void playTrack(int index, long positionMs, String reason, boolean manualRequest) {
         if (externalSessionPresent) return;
-        if (manualRequest) userPaused = false;
-        else if (userPaused) return;
+        if (manualRequest) {
+            userPaused = false;
+            pauseRequested = false;
+        } else if (userPaused) return;
         if (!manualRequest && !canAutoStart()) {
             statusMessage = hasSessionAccess()
                     ? "Đang ưu tiên ứng dụng media khác"
@@ -611,7 +613,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void startPlaybackProgressUpdates() {
         handler.removeCallbacks(playbackProgress);
-        handler.postDelayed(playbackProgress, 1000L);
+        handler.postDelayed(playbackProgress, 5000L);
     }
 
     private void seekBy(long offsetMs) {
