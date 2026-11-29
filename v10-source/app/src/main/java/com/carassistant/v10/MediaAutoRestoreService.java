@@ -433,6 +433,12 @@ public final class MediaAutoRestoreService extends Service {
         if (TextUtils.isEmpty(expectedPackage)) {
             expectedPackage = MediaSessionBridge.getLastKnownPackage(this);
         }
+        // Defensive guard for checkpoints written by older builds: the silent helper
+        // must never be launched by the content-restore workflow.
+        if ("com.carassistant.mediaimlang".equals(expectedPackage)) {
+            Log.i(TAG, "Ignoring legacy Media Im Lang restore checkpoint");
+            expectedPackage = null;
+        }
 
         if (TextUtils.isEmpty(expectedPackage) || getPackageName().equals(expectedPackage)
                 || !expectedPackage.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
