@@ -648,6 +648,7 @@ public final class MediaPlaybackAccessibilityService extends AccessibilityServic
      */
     private final Runnable searchRetry = new Runnable() {
         @Override public void run() {
+            if (isHandoffOwned()) return;
             android.content.SharedPreferences prefs =
                     getSharedPreferences(PREFS, MODE_PRIVATE);
             String targetPackage = prefs.getString("target_package", "");
