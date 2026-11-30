@@ -60,6 +60,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private int currentTrackIndex;
     private boolean externalSessionPresent;
     private boolean sessionMonitoringReady;
+    // Declare state fields before the startup Runnable that reads them.
+    private boolean windowRunning;
+    private boolean playlistPreparing;
+    private boolean playlistStartAttempted;
     private final Runnable startupAutoStart = () -> {
         if (externalSessionPresent || windowRunning || playlistStartAttempted || playlistPreparing) return;
         if (hasSessionAccess() && !sessionMonitoringReady) {
@@ -73,9 +77,6 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         }
         resumeOrStart("startup session warmup completed", false);
     };
-    private boolean windowRunning;
-    private boolean playlistPreparing;
-    private boolean playlistStartAttempted;
     private boolean playerPrepared;
     private boolean playerPreparing;
     private int pendingTrackIndex = -1;
