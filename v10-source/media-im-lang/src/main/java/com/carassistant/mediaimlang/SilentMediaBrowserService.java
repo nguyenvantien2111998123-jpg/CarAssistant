@@ -40,6 +40,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private static final long TRACK_DURATION_MS = 30L * 60L * 1000L;
     private static final long SEEK_STEP_MS = 15000L;
     private static final long PREPARE_TIMEOUT_MS = 15000L;
+    // Give checkpoint restoration and third-party MediaSession publication time to settle.
+    private static final long STARTUP_SESSION_WARMUP_MS = 10000L;
     private static final String ACTION_NOTIFICATION_PLAY =
             "com.carassistant.mediaimlang.action.NOTIFICATION_PLAY";
     private static final String ACTION_NOTIFICATION_PAUSE =
@@ -57,9 +59,24 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private List<File> playlist = Collections.emptyList();
     private int currentTrackIndex;
     private boolean externalSessionPresent;
+    private boolean sessionMonitoringReady;
+    // Declare state fields before the startup Runnable that reads them.
     private boolean windowRunning;
     private boolean playlistPreparing;
     private boolean playlistStartAttempted;
+    private final Runnable startupAutoStart = () -> {
+        if (externalSessionPresent || windowRunning || playlistStartAttempted || playlistPreparing) return;
+        if (hasSessionAccess() && !sessionMonitoringReady) {
+            Log.i(TAG, "Startup fallback withheld: NotificationListener has not completed initial scan");
+            return;
+        }
+        if (hasExternalSessionNow()) {
+            onExternalSessionChanged(true);
+            Log.i(TAG, "Startup fallback withheld: external media session detected after warmup");
+            return;
+        }
+        resumeOrStart("startup session warmup completed", false);
+    };
     private boolean playerPrepared;
     private boolean playerPreparing;
     private int pendingTrackIndex = -1;
@@ -146,16 +163,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         publishQueue();
         setPausedState();
         startForeground(NOTIFICATION_ID, buildNotification());
-        // Android Auto may bind this MediaBrowserService without calling onStartCommand.
-        // Start playback from the bind-created service too, after checking other sessions.
-        handler.postDelayed(() -> {
-            if (externalSessionPresent || playlistStartAttempted || playlistPreparing || windowRunning) return;
-            if (hasExternalSessionNow()) {
-                onExternalSessionChanged(true);
-            } else {
-                resumeOrStart("MediaBrowserService connected", false);
-            }
-        }, 2200L);
+        // Do not start the silent fallback during the first seconds after boot/AA bind.
+        // YouTube/Zing may restore audio before publishing their MediaSession metadata.
+        handler.postDelayed(startupAutoStart, STARTUP_SESSION_WARMUP_MS);
         Log.i(TAG, "Persistent playlist MediaSession created; 3 bundled 30-minute silent MP4 tracks");
     }
 
@@ -183,13 +193,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             stopSelf();
             return Service.START_NOT_STICKY;
         }
-        if (!externalSessionPresent && !playlistStartAttempted) {
-            handler.postDelayed(() -> {
-                if (!externalSessionPresent && !playlistStartAttempted) {
-                    resumeOrStart("service started", false);
-                }
-            }, 1800L);
-        }
+        // Startup playback is coordinated by startupAutoStart and the session watcher.
+        // Avoid a second, shorter timer here: it raced media checkpoint restoration.
         return Service.START_STICKY;
     }
 
@@ -218,11 +223,13 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     static void onSessionAccessReady() {
         SilentMediaBrowserService service = instance;
         if (service != null) service.handler.post(() -> {
-            if (!service.externalSessionPresent) {
-                service.pauseRequested = false;
-                service.playlistStartAttempted = false;
-                service.resumeOrStart("media-session access ready", false);
-            }
+            service.sessionMonitoringReady = true;
+            service.handler.removeCallbacks(service.startupAutoStart);
+            // Keep a warmup window even after the listener binds: restored apps can
+            // publish their sessions a few seconds after their audio has resumed.
+            service.handler.postDelayed(service.startupAutoStart, STARTUP_SESSION_WARMUP_MS);
+            Log.i(TAG, "MediaSession monitoring ready; startup fallback delayed "
+                    + STARTUP_SESSION_WARMUP_MS + "ms for checkpoint restoration");
         });
     }
 
@@ -234,6 +241,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     static void onSessionAccessLost() {
         SilentMediaBrowserService service = instance;
         if (service != null) service.handler.post(() -> {
+            service.sessionMonitoringReady = false;
+            service.handler.removeCallbacks(service.startupAutoStart);
             service.externalSessionPresent = false;
             service.pauseSilent("notification access disconnected");
             service.handler.removeCallbacks(service.playbackProgress);
@@ -268,7 +277,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             try {
                 android.media.session.MediaSessionManager manager =
                         getSystemService(android.media.session.MediaSessionManager.class);
-                if (manager != null) {
+                if (manager == null) {
+                    Log.w(TAG, "MediaSessionManager unavailable; withholding silent fallback");
+                    return true;
+                }
+                {
                     List<android.media.session.MediaController> controllers =
                             manager.getActiveSessions(new ComponentName(
                                     this, MediaSessionWatcherService.class));
@@ -282,8 +295,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                         PlaybackState state = controller.getPlaybackState();
                         if (state == null) continue;
                         int value = state.getState();
-                        boolean live = value == PlaybackState.STATE_PLAYING
-                                || value == PlaybackState.STATE_PAUSED
+                        boolean activelyPlaying = value == PlaybackState.STATE_PLAYING
                                 || value == PlaybackState.STATE_BUFFERING
                                 || value == PlaybackState.STATE_CONNECTING
                                 || value == PlaybackState.STATE_FAST_FORWARDING
@@ -292,13 +304,17 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                         boolean hasMetadata = metadata != null
                                 && (metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_TITLE)
                                 || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_ARTIST)
-                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID));
-                        if (live && hasMetadata) return true;
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID)
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
+                        boolean pausedWithMetadata = value == PlaybackState.STATE_PAUSED && hasMetadata;
+                        if (activelyPlaying || pausedWithMetadata) return true;
                     }
                     return false;
                 }
             } catch (RuntimeException error) {
-                Log.w(TAG, "Unable to inspect external MediaSessions during service bind", error);
+                // Fail closed: an inspection error must not be interpreted as no real media.
+                Log.w(TAG, "Unable to inspect external MediaSessions; withholding silent fallback", error);
+                return true;
             }
         }
         AudioManager audio = getSystemService(AudioManager.class);
@@ -307,7 +323,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private boolean canAutoStart() {
         if (externalSessionPresent) return false;
-        if (hasSessionAccess()) return true;
+        if (hasSessionAccess()) return sessionMonitoringReady;
         AudioManager audio = getSystemService(AudioManager.class);
         return audio != null && !audio.isMusicActive();
     }
@@ -787,6 +803,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        sessionMonitoringReady = false;
         playlistExecutor.shutdownNow();
         releasePlayer();
         if (session != null) {

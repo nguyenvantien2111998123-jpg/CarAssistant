@@ -20,13 +20,18 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
     private MediaSessionManager manager;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean lastExternalSessionPresent;
+    private long noExternalSessionSince;
+    private static final long POLL_INTERVAL_MS = 750L;
+    private static final long ABSENCE_CONFIRM_MS = 5000L;
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             boolean externalSessionPresent = false;
+            boolean inspectionSucceeded = false;
             try {
                 List<MediaController> sessions = manager.getActiveSessions(
                         new ComponentName(MediaSessionWatcherService.this, MediaSessionWatcherService.class));
+                inspectionSucceeded = true;
                 for (MediaController controller : sessions) {
                     if (getPackageName().equals(controller.getPackageName())
                             || "com.carassistant.v10".equals(controller.getPackageName())
@@ -34,8 +39,10 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
                     PlaybackState state = controller.getPlaybackState();
                     if (state == null) continue;
                     int playback = state.getState();
-                    boolean liveState = playback == PlaybackState.STATE_PLAYING
-                            || playback == PlaybackState.STATE_PAUSED
+                    // PLAYING/BUFFERING/CONNECTING must win even while metadata is
+                    // temporarily empty during checkpoint restore. PAUSED sessions
+                    // still require metadata so stale empty sessions do not block fallback.
+                    boolean activelyPlaying = playback == PlaybackState.STATE_PLAYING
                             || playback == PlaybackState.STATE_BUFFERING
                             || playback == PlaybackState.STATE_CONNECTING
                             || playback == PlaybackState.STATE_FAST_FORWARDING
@@ -44,8 +51,10 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
                     boolean hasMediaData = metadata != null
                             && (metadata.containsKey(MediaMetadata.METADATA_KEY_TITLE)
                             || metadata.containsKey(MediaMetadata.METADATA_KEY_ARTIST)
-                            || metadata.containsKey(MediaMetadata.METADATA_KEY_MEDIA_ID));
-                    if (liveState && hasMediaData) {
+                            || metadata.containsKey(MediaMetadata.METADATA_KEY_MEDIA_ID)
+                            || metadata.containsKey(MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
+                    boolean pausedWithMediaData = playback == PlaybackState.STATE_PAUSED && hasMediaData;
+                    if (activelyPlaying || pausedWithMediaData) {
                         externalSessionPresent = true;
                         break;
                     }
@@ -56,12 +65,25 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
                 Log.w(TAG, "Unable to inspect active media sessions", error);
             }
 
-            if (externalSessionPresent != lastExternalSessionPresent) {
-                lastExternalSessionPresent = externalSessionPresent;
-                Log.i(TAG, "External media session present=" + externalSessionPresent);
-                SilentMediaBrowserService.setExternalMediaSessionPresent(externalSessionPresent);
+            // A failed query is unknown, not proof that no real media exists.
+            // Never release priority on SecurityException/temporary system-server errors.
+            if (inspectionSucceeded && externalSessionPresent) {
+                noExternalSessionSince = 0L;
+                if (!lastExternalSessionPresent) {
+                    lastExternalSessionPresent = true;
+                    Log.i(TAG, "External media session detected; immediately taking priority");
+                    SilentMediaBrowserService.setExternalMediaSessionPresent(true);
+                }
+            } else if (inspectionSucceeded) {
+                if (noExternalSessionSince == 0L) noExternalSessionSince = android.os.SystemClock.elapsedRealtime();
+                long absentFor = android.os.SystemClock.elapsedRealtime() - noExternalSessionSince;
+                if (lastExternalSessionPresent && absentFor >= ABSENCE_CONFIRM_MS) {
+                    lastExternalSessionPresent = false;
+                    Log.i(TAG, "External media session absent continuously for " + absentFor + "ms");
+                    SilentMediaBrowserService.setExternalMediaSessionPresent(false);
+                }
             }
-            handler.postDelayed(this, 1500L);
+            handler.postDelayed(this, POLL_INTERVAL_MS);
         }
     };
 
@@ -69,6 +91,7 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
         super.onListenerConnected();
         manager = getSystemService(MediaSessionManager.class);
         lastExternalSessionPresent = false;
+        noExternalSessionSince = 0L;
         handler.removeCallbacks(poll);
         // Inspect existing real sessions before allowing the silent fallback to start.
         poll.run();
@@ -79,6 +102,7 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
     @Override public void onListenerDisconnected() {
         handler.removeCallbacks(poll);
         lastExternalSessionPresent = false;
+        noExternalSessionSince = 0L;
         SilentMediaBrowserService.onSessionAccessLost();
         super.onListenerDisconnected();
     }
