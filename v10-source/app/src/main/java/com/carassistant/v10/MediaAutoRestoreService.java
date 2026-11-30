@@ -28,6 +28,8 @@ public final class MediaAutoRestoreService extends Service {
             "com.carassistant.v10.action.RESTORE_MEDIA_ON_AA_CONNECT";
     public static final String ACTION_AA_DISCONNECTED =
             "com.carassistant.v10.action.AA_DISCONNECTED";
+    public static final String ACTION_BEGIN_AFTER_WYN =
+            "com.carassistant.v10.action.BEGIN_MEDIA_AFTER_WYN";
 
     private static final String TAG = "CarAssistantMediaResume";
     private static final String CHANNEL = "carassistant_media_restore";
@@ -91,16 +93,31 @@ public final class MediaAutoRestoreService extends Service {
                 return;
             }
             connectionStabilized = true;
-            Log.i(TAG, "AA connection stable for " + INITIAL_SETTLE_MS
-                    + " ms; phone-side media recovery may begin (no headless display)");
-            if (TextUtils.isEmpty(expectedPackage)) {
-                finishMediaRecovery("no_real_media_checkpoint");
-            } else {
-                beginRestoreDeadline();
-                handler.post(restoreAttempt);
-            }
+            Log.i(TAG, "AA connection stable; starting WYN-first sequence before media restore");
+            getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                    .putString("automation_owner", "WYN_START_PENDING")
+                    .apply();
+            Intent startWyn = new Intent("com.carassistant.v10.ACTION_AUTO_BACKGROUND_WYN")
+                    .setComponent(new ComponentName(MediaAutoRestoreService.this,
+                            WynAutoStartReceiver.class));
+            sendBroadcast(startWyn);
         }
     };
+
+    private void beginMediaRecoveryAfterWyn() {
+        if (mediaRecoveryFinished || restoreStartedAt != 0L) return;
+        getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                .putString("automation_owner", "MEDIA_RESTORE")
+                .putString("phase", "waiting_for_phone_app")
+                .apply();
+        Log.i(TAG, "WYN_HOME_CONFIRMED; 1000ms post-Home delay elapsed; starting checkpoint restore");
+        if (TextUtils.isEmpty(expectedPackage)) {
+            finishMediaRecovery("no_real_media_checkpoint");
+        } else {
+            beginRestoreDeadline();
+            handler.post(restoreAttempt);
+        }
+    }
 
     private final Runnable restoreAttempt = new Runnable() {
         @Override public void run() {
@@ -272,10 +289,9 @@ public final class MediaAutoRestoreService extends Service {
 
         updateForegroundStatus("Đã kết thúc khôi phục media");
         V10CarActivity.notifyMediaProjectionReady();
-        requestHomeThenWyn(reason);
         Log.i(TAG, "MEDIA_RECOVERY_FINISHED reason=" + reason
                 + "; projectionReady=" + !TextUtils.isEmpty(expectedPackage)
-                + "; homeWynRequested=" + homeWynRequested);
+                + "; WYN already completed before media restore");
     }
 
     /** One-shot handoff: Home now, then WYN exactly one second after Home command. */
@@ -393,6 +409,14 @@ public final class MediaAutoRestoreService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_RESTORE : intent.getAction();
+        if (ACTION_BEGIN_AFTER_WYN.equals(action)) {
+            if (!connectionStabilized) {
+                Log.w(TAG, "Media start requested before AA connection stabilized; ignoring");
+                return START_STICKY;
+            }
+            beginMediaRecoveryAfterWyn();
+            return START_STICKY;
+        }
         if (ACTION_AA_DISCONNECTED.equals(action)) {
             getSharedPreferences("carassistant_media_resume", MODE_PRIVATE).edit()
                     .putBoolean("aa_connected", false).apply();
