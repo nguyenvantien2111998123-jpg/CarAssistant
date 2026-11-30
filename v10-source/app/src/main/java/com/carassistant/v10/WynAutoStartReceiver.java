@@ -5,9 +5,12 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.SystemClock;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
-/** Launches WYN only after the media phase has completed Home + 1 second. */
+/** Launches WYN as the first phase after Android Auto connection stabilizes. */
 public final class WynAutoStartReceiver extends BroadcastReceiver {
     private static final String ACTION = "com.carassistant.v10.ACTION_AUTO_BACKGROUND_WYN";
     private static final String TAG = "CarAsistantWYN";
@@ -16,14 +19,20 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
         if (intent == null || !ACTION.equals(intent.getAction())) return;
         android.content.SharedPreferences flow =
                 context.getSharedPreferences("media_autoplay", Context.MODE_PRIVATE);
-        if (!"HOME_HANDOFF".equals(flow.getString("automation_owner", "IDLE"))) {
+        if (!"WYN_START_PENDING".equals(flow.getString("automation_owner", "IDLE"))) {
             Log.w(TAG, "Rejecting WYN launch: media/Home handoff is not owner");
             return;
         }
         if (!context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE)
                 .getBoolean("enabled", true)) {
-            flow.edit().putString("automation_owner", "IDLE")
+            flow.edit().putString("automation_owner", "MEDIA_START_PENDING")
                     .putBoolean("home_wyn_receiver_claimed", false).commit();
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                Intent begin = new Intent(context, MediaAutoRestoreService.class)
+                        .setAction(MediaAutoRestoreService.ACTION_BEGIN_AFTER_WYN);
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(begin);
+                else context.startService(begin);
+            }, 1000L);
             Log.i(TAG, "WYN automation disabled in CarAsistant settings; skipping WYN launch");
             return;
         }
