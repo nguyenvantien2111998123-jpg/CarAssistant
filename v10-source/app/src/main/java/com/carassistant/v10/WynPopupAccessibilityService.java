@@ -1,5 +1,7 @@
 package com.carassistant.v10;
 
+import android.content.Intent;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -75,7 +77,7 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
         homeActionRequested = true;
         if (performGlobalAction(GLOBAL_ACTION_HOME)) {
             Log.i(TAG, "WYN_HOME_30S elapsedSinceMainScreenMs=" + (now - acceptedAt));
-            clearFlow();
+            handoffToMediaAfterHome();
             return;
         }
         new Thread(() -> {
@@ -87,7 +89,7 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
                 Log.e(TAG, "WYN Home root fallback failed", error);
             } finally {
                 shell.destroy();
-                main.post(this::clearFlow);
+                main.post(this::handoffToMediaAfterHome);
             }
         }, "CarAsistant-WYN-Home").start();
     };
@@ -137,6 +139,37 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
         if (homeTimerScheduled || !isWynActive()) return;
         homeTimerScheduled = true;
         main.postDelayed(homeTimer, Math.max(1L, delay));
+    }
+
+    private void handoffToMediaAfterHome() {
+        main.removeCallbacks(homeTimer);
+        main.removeCallbacks(confirmHomeScreen);
+        homeTimerScheduled = false;
+        homeConfirmationScheduled = false;
+        homeActionRequested = false;
+        getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
+                .putBoolean("background_after_load", false)
+                .putBoolean("waiting_for_home_screen", false)
+                .remove("launch_requested_elapsed")
+                .remove("launch_accepted_elapsed")
+                .remove("home_deadline_elapsed")
+                .remove("home_at")
+                .commit();
+        getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                .putString("automation_owner", "MEDIA_START_PENDING")
+                .commit();
+        Log.i(TAG, "WYN_HOME_SENT; waiting exactly 1000ms before checkpoint media restore");
+        main.postDelayed(() -> {
+            Intent begin = new Intent(this, MediaAutoRestoreService.class)
+                    .setAction(MediaAutoRestoreService.ACTION_BEGIN_AFTER_WYN);
+            try {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(begin);
+                else startService(begin);
+                Log.i(TAG, "MEDIA_RESTORE_STARTED_AFTER_WYN_HOME delayMs=1000");
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Could not start media restore after WYN Home", error);
+            }
+        }, 1000L);
     }
 
     private void clearFlow() {
