@@ -278,12 +278,6 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             handler.removeCallbacks(playbackProgress);
             setPausedState();
         }
-        if (!canAutoStart()) {
-            statusMessage = "Đang chờ xác nhận không có MediaSession PLAYING/PAUSED";
-            updateNotification(statusMessage);
-            Log.w(TAG, "Silent playlist withheld: external audio or media priority check");
-            return;
-        }
         if (player != null && playerPreparing) {
             statusMessage = "Đang chuẩn bị file MP4 im lặng";
             updateNotification(statusMessage);
@@ -313,11 +307,6 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void playTrack(int index, long positionMs, String reason, boolean manualRequest) {
         if (!canAutoStart()) return;
-        if (!canAutoStart()) {
-            statusMessage = "Đang chờ xác nhận không có MediaSession PLAYING/PAUSED";
-            updateNotification(statusMessage);
-            return;
-        }
         if (playlist.isEmpty()) {
             pendingTrackIndex = Math.floorMod(index, 3);
             pendingPositionMs = Math.max(0L, positionMs);

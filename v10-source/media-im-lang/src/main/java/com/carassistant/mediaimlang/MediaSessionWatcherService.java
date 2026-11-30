@@ -11,9 +11,7 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,12 +26,12 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
     static final int STATE_PRESENT = 2;
     private static volatile int lastKnownState = STATE_UNKNOWN;
 
-    private MediaSessionManager manager;
+    private volatile MediaSessionManager manager;
     private HandlerThread workerThread;
-    private Handler worker;
+    private volatile Handler worker;
     private MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
-    private final Map<MediaSession.Token, ControllerRegistration> controllerCallbacks = new HashMap<>();
-    private int lastReportedState = -1;
+    private final Map<MediaSession.Token, ControllerRegistration> controllerCallbacks = new java.util.HashMap<>();
+    private volatile int lastReportedState = -1;
 
     private static final class ControllerRegistration {
         final MediaController controller;
@@ -117,47 +115,44 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
 
     private void updateControllerCallbacks(List<MediaController> sessions) {
         Set<MediaSession.Token> currentTokens = new HashSet<>();
-        if (sessions != null) {
-            for (MediaController controller : sessions) {
-                if (controller == null || isInternalSession(controller)) continue;
-                MediaSession.Token token;
-                try {
-                    token = controller.getSessionToken();
-                } catch (RuntimeException error) {
-                    Log.w(TAG, "Unable to read MediaSession token; polling fallback remains active", error);
-                    continue;
-                }
-                if (token == null) continue;
-                currentTokens.add(token);
-                if (controllerCallbacks.containsKey(token)) continue;
+        synchronized (controllerCallbacks) {
+            if (sessions != null) {
+                for (MediaController controller : sessions) {
+                    if (controller == null) continue;
+                    try {
+                        if (isInternalSession(controller)) continue;
+                        MediaSession.Token token = controller.getSessionToken();
+                        if (token == null) continue;
+                        currentTokens.add(token);
+                        if (controllerCallbacks.containsKey(token)) continue;
 
-                MediaController.Callback callback = new MediaController.Callback() {
-                    @Override public void onPlaybackStateChanged(PlaybackState state) {
-                        Handler current = worker;
-                        if (current != null) current.post(MediaSessionWatcherService.this::scanSessions);
-                    }
+                        MediaController.Callback callback = new MediaController.Callback() {
+                            @Override public void onPlaybackStateChanged(PlaybackState state) {
+                                Handler current = worker;
+                                if (current != null) current.post(MediaSessionWatcherService.this::scanSessions);
+                            }
 
-                    @Override public void onSessionDestroyed() {
-                        Handler current = worker;
-                        if (current != null) current.post(MediaSessionWatcherService.this::scanSessions);
+                            @Override public void onSessionDestroyed() {
+                                Handler current = worker;
+                                if (current != null) current.post(MediaSessionWatcherService.this::scanSessions);
+                            }
+                        };
+                        controller.registerCallback(callback, worker);
+                        controllerCallbacks.put(token, new ControllerRegistration(controller, callback));
+                    } catch (RuntimeException error) {
+                        Log.w(TAG, "Unable to register/read one MediaController; polling fallback remains active", error);
                     }
-                };
-                try {
-                    controller.registerCallback(callback, worker);
-                    controllerCallbacks.put(token, new ControllerRegistration(controller, callback));
-                } catch (RuntimeException error) {
-                    Log.w(TAG, "Unable to register one session callback; polling fallback remains active", error);
                 }
             }
-        }
 
-        Iterator<Map.Entry<MediaSession.Token, ControllerRegistration>> iterator =
-                controllerCallbacks.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<MediaSession.Token, ControllerRegistration> entry = iterator.next();
-            if (!currentTokens.contains(entry.getKey())) {
-                unregister(entry.getValue());
-                iterator.remove();
+            java.util.Iterator<Map.Entry<MediaSession.Token, ControllerRegistration>> iterator =
+                    controllerCallbacks.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<MediaSession.Token, ControllerRegistration> entry = iterator.next();
+                if (!currentTokens.contains(entry.getKey())) {
+                    unregister(entry.getValue());
+                    iterator.remove();
+                }
             }
         }
     }
@@ -207,7 +202,7 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
         return STATE_ABSENT;
     }
 
-    private void reportState(int state) {
+    private synchronized void reportState(int state) {
         lastKnownState = state;
         if (state == lastReportedState) return;
         lastReportedState = state;
@@ -236,10 +231,12 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
                 Log.w(TAG, "Unable to unregister active-session listener", error);
             }
         }
-        for (ControllerRegistration registration : controllerCallbacks.values()) {
-            unregister(registration);
+        synchronized (controllerCallbacks) {
+            for (ControllerRegistration registration : controllerCallbacks.values()) {
+                unregister(registration);
+            }
+            controllerCallbacks.clear();
         }
-        controllerCallbacks.clear();
         sessionsListener = null;
         worker = null;
         HandlerThread currentThread = workerThread;
