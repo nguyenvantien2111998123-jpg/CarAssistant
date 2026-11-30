@@ -290,8 +290,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                         PlaybackState state = controller.getPlaybackState();
                         if (state == null) continue;
                         int value = state.getState();
-                        boolean live = value == PlaybackState.STATE_PLAYING
-                                || value == PlaybackState.STATE_PAUSED
+                        boolean activelyPlaying = value == PlaybackState.STATE_PLAYING
                                 || value == PlaybackState.STATE_BUFFERING
                                 || value == PlaybackState.STATE_CONNECTING
                                 || value == PlaybackState.STATE_FAST_FORWARDING
@@ -300,8 +299,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                         boolean hasMetadata = metadata != null
                                 && (metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_TITLE)
                                 || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_ARTIST)
-                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID));
-                        if (live && hasMetadata) return true;
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID)
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
+                        boolean pausedWithMetadata = value == PlaybackState.STATE_PAUSED && hasMetadata;
+                        if (activelyPlaying || pausedWithMetadata) return true;
                     }
                     return false;
                 }
