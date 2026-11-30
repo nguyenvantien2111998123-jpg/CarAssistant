@@ -276,7 +276,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             try {
                 android.media.session.MediaSessionManager manager =
                         getSystemService(android.media.session.MediaSessionManager.class);
-                if (manager != null) {
+                if (manager == null) {
+                    Log.w(TAG, "MediaSessionManager unavailable; withholding silent fallback");
+                    return true;
+                }
+                {
                     List<android.media.session.MediaController> controllers =
                             manager.getActiveSessions(new ComponentName(
                                     this, MediaSessionWatcherService.class));
@@ -307,7 +311,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     return false;
                 }
             } catch (RuntimeException error) {
-                Log.w(TAG, "Unable to inspect external MediaSessions during service bind", error);
+                // Fail closed: an inspection error must not be interpreted as no real media.
+                Log.w(TAG, "Unable to inspect external MediaSessions; withholding silent fallback", error);
+                return true;
             }
         }
         AudioManager audio = getSystemService(AudioManager.class);
