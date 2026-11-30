@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaSession;
@@ -55,7 +57,6 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     private List<File> playlist = Collections.emptyList();
     private int currentTrackIndex;
     private boolean externalSessionPresent;
-    private boolean mediaSessionStateKnown;
     private boolean windowRunning;
     private boolean playlistPreparing;
     private boolean playlistStartAttempted;
@@ -145,9 +146,17 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         publishQueue();
         setPausedState();
         startForeground(NOTIFICATION_ID, buildNotification());
-        // Wait for a successful MediaSession scan before automatic playback.
-        handler.post(() -> onExternalMediaStateChanged(MediaSessionWatcherService.getLastKnownState()));
-        Log.i(TAG, "Persistent playlist MediaSession created; waiting for monitor state");
+        // Android Auto may bind this MediaBrowserService without calling onStartCommand.
+        // Start playback from the bind-created service too, after checking other sessions.
+        handler.postDelayed(() -> {
+            if (externalSessionPresent || playlistStartAttempted || playlistPreparing || windowRunning) return;
+            if (hasExternalSessionNow()) {
+                onExternalSessionChanged(true);
+            } else {
+                resumeOrStart("MediaBrowserService connected", false);
+            }
+        }, 2200L);
+        Log.i(TAG, "Persistent playlist MediaSession created; 3 bundled 30-minute silent MP4 tracks");
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -174,6 +183,13 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             stopSelf();
             return Service.START_NOT_STICKY;
         }
+        if (!externalSessionPresent && !playlistStartAttempted) {
+            handler.postDelayed(() -> {
+                if (!externalSessionPresent && !playlistStartAttempted) {
+                    resumeOrStart("service started", false);
+                }
+            }, 1800L);
+        }
         return Service.START_STICKY;
     }
 
@@ -199,49 +215,112 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         result.sendResult(items);
     }
 
-    static void setExternalMediaState(int state) {
+    static void onSessionAccessReady() {
         SilentMediaBrowserService service = instance;
-        if (service != null) service.handler.post(() -> service.onExternalMediaStateChanged(state));
+        if (service != null) service.handler.post(() -> {
+            if (!service.externalSessionPresent) {
+                service.pauseRequested = false;
+                service.playlistStartAttempted = false;
+                service.resumeOrStart("media-session access ready", false);
+            }
+        });
+    }
+
+    static void setExternalMediaSessionPresent(boolean present) {
+        SilentMediaBrowserService service = instance;
+        if (service != null) service.onExternalSessionChanged(present);
+    }
+
+    static void onSessionAccessLost() {
+        SilentMediaBrowserService service = instance;
+        if (service != null) service.handler.post(() -> {
+            service.externalSessionPresent = false;
+            service.pauseSilent("notification access disconnected");
+            service.handler.removeCallbacks(service.playbackProgress);
+            service.releasePlayer();
+            // Reset the one-shot latch: reconnecting Notification Access must be
+            // able to start the playlist again after the watcher rebinds.
+            service.playlistStartAttempted = false;
+            if (service.session != null) service.session.setActive(false);
+            // Keep the paused session active so Android Auto can still discover the app.
+            // Automatic fallback playback remains gated until session monitoring is restored.
+            if (service.session != null) service.session.setActive(true);
+            service.statusMessage = "Cần bật quyền Truy cập thông báo để tự phát an toàn";
+            service.updateNotification(service.statusMessage);
+            Log.w(TAG, "Media session monitoring unavailable; session kept active, auto-play gated");
+        });
+    }
+
+    private boolean hasSessionAccess() {
+        if (Build.VERSION.SDK_INT < 27) return false;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        return manager != null && manager.isNotificationListenerAccessGranted(
+                new ComponentName(this, MediaSessionWatcherService.class));
+    }
+
+    /**
+     * If Notification Access is unavailable, use Android's coarse active-audio signal
+     * as a safe fallback: start only when no music playback is currently audible.
+     * Full paused-session priority still requires Notification Access.
+     */
+    private boolean hasExternalSessionNow() {
+        if (hasSessionAccess()) {
+            try {
+                android.media.session.MediaSessionManager manager =
+                        getSystemService(android.media.session.MediaSessionManager.class);
+                if (manager != null) {
+                    List<android.media.session.MediaController> controllers =
+                            manager.getActiveSessions(new ComponentName(
+                                    this, MediaSessionWatcherService.class));
+                    for (android.media.session.MediaController controller : controllers) {
+                        String packageName = controller.getPackageName();
+                        if (getPackageName().equals(packageName)
+                                || "com.carassistant.v10".equals(packageName)
+                                || "com.google.android.projection.gearhead".equals(packageName)) {
+                            continue;
+                        }
+                        PlaybackState state = controller.getPlaybackState();
+                        if (state == null) continue;
+                        int value = state.getState();
+                        boolean live = value == PlaybackState.STATE_PLAYING
+                                || value == PlaybackState.STATE_PAUSED
+                                || value == PlaybackState.STATE_BUFFERING
+                                || value == PlaybackState.STATE_CONNECTING
+                                || value == PlaybackState.STATE_FAST_FORWARDING
+                                || value == PlaybackState.STATE_REWINDING;
+                        android.media.MediaMetadata metadata = controller.getMetadata();
+                        boolean hasMetadata = metadata != null
+                                && (metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_TITLE)
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+                                || metadata.containsKey(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID));
+                        if (live && hasMetadata) return true;
+                    }
+                    return false;
+                }
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Unable to inspect external MediaSessions during service bind", error);
+            }
+        }
+        AudioManager audio = getSystemService(AudioManager.class);
+        return audio != null && audio.isMusicActive();
     }
 
     private boolean canAutoStart() {
-        return mediaSessionStateKnown && !externalSessionPresent;
+        if (externalSessionPresent) return false;
+        if (hasSessionAccess()) return true;
+        AudioManager audio = getSystemService(AudioManager.class);
+        return audio != null && !audio.isMusicActive();
     }
 
-    private void onExternalMediaStateChanged(int state) {
-        if (state == MediaSessionWatcherService.STATE_UNKNOWN) {
-            mediaSessionStateKnown = false;
-            externalSessionPresent = false;
-            pauseRequested = true;
-            playlistStartAttempted = false;
-            pauseSilent("MediaSession state UNKNOWN");
-            releasePlayer();
-            if (session != null) {
-                session.setActive(true);
-                publishPlaybackState(PlaybackState.STATE_PAUSED);
-            }
-            stopForeground(true);
-            statusMessage = "Không xác định được trạng thái media; tạm giữ Media Im Lặng";
-            Log.w(TAG, "MediaSession UNKNOWN; auto-play safely gated");
-            return;
-        }
-
-        boolean present = state == MediaSessionWatcherService.STATE_PRESENT;
-        boolean changed = !mediaSessionStateKnown || externalSessionPresent != present;
-        mediaSessionStateKnown = true;
-        if (!changed) return;
-
+    private void onExternalSessionChanged(boolean present) {
+        if (externalSessionPresent == present) return;
         externalSessionPresent = present;
-        Log.i(TAG, "External MediaSession present=" + present);
+        Log.i(TAG, "External media session present=" + present);
         if (present) {
             pauseRequested = true;
-            pauseSilent("real media session is PLAYING or PAUSED");
+            pauseSilent("real media session has priority");
             releasePlayer();
-            if (session != null) {
-                // Keep our session active and PAUSED so its transport callbacks remain available.
-                session.setActive(true);
-                publishPlaybackState(PlaybackState.STATE_PAUSED);
-            }
+            if (session != null) session.setActive(false);
             stopForeground(true);
             return;
         }
@@ -249,25 +328,26 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         playlistStartAttempted = false;
         pauseRequested = false;
         if (session != null) session.setActive(true);
-        statusMessage = "Không còn media thật PLAYING/PAUSED; đang tự phát";
+        statusMessage = "Không còn ứng dụng media khác; đang khởi động playlist";
         showMediaNotification();
         handler.postDelayed(() -> {
-            if (!canAutoStart() || windowRunning) return;
-            if (pendingTrackIndex >= 0) {
-                int target = pendingTrackIndex;
-                long position = pendingPositionMs;
-                String reason = pendingReason == null ? "resume pending playlist command" : pendingReason;
-                boolean manual = pendingManualRequest;
-                clearPendingTrack();
-                playTrack(target, position, reason, manual);
-            } else {
-                resumeOrStart("no external PLAYING/PAUSED MediaSession", false);
+            if (!externalSessionPresent && !windowRunning) {
+                if (pendingTrackIndex >= 0) {
+                    int target = pendingTrackIndex;
+                    long position = pendingPositionMs;
+                    String reason = pendingReason == null ? "resume pending playlist command" : pendingReason;
+                    boolean manual = pendingManualRequest;
+                    clearPendingTrack();
+                    playTrack(target, position, reason, manual);
+                } else {
+                    resumeOrStart("last external media session disappeared", false);
+                }
             }
-        }, 500L);
+        }, 700L);
     }
 
     private void resumeOrStart(String reason, boolean manualRequest) {
-        if (!canAutoStart()) return;
+        if (externalSessionPresent) return;
         if (manualRequest) pauseRequested = false;
         if (windowRunning) {
             try {
@@ -278,8 +358,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             handler.removeCallbacks(playbackProgress);
             setPausedState();
         }
-        if (!canAutoStart()) {
-            statusMessage = "Đang chờ xác nhận không có MediaSession PLAYING/PAUSED";
+        if (!manualRequest && !canAutoStart()) {
+            statusMessage = hasSessionAccess()
+                    ? "Đang ưu tiên ứng dụng media khác"
+                    : "Đang có âm thanh khác; cần quyền Truy cập thông báo để nhận diện cả media tạm dừng";
             updateNotification(statusMessage);
             Log.w(TAG, "Silent playlist withheld: external audio or media priority check");
             return;
@@ -312,9 +394,11 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void playTrack(int index, long positionMs, String reason, boolean manualRequest) {
-        if (!canAutoStart()) return;
-        if (!canAutoStart()) {
-            statusMessage = "Đang chờ xác nhận không có MediaSession PLAYING/PAUSED";
+        if (externalSessionPresent) return;
+        if (!manualRequest && !canAutoStart()) {
+            statusMessage = hasSessionAccess()
+                    ? "Đang ưu tiên ứng dụng media khác"
+                    : "Đang có âm thanh khác; cần quyền Truy cập thông báo để nhận diện cả media tạm dừng";
             updateNotification(statusMessage);
             return;
         }
@@ -340,7 +424,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                         playlistPreparing = false;
                         statusMessage = "Đã nạp đủ 3 MP4, đang khởi tạo trình phát";
                         updateNotification(statusMessage);
-                        if (canAutoStart()) {
+                        if (!externalSessionPresent) {
                             int target = pendingTrackIndex >= 0 ? pendingTrackIndex : index;
                             long targetPosition = pendingPositionMs;
                             String targetReason = pendingReason == null ? reason : pendingReason;
@@ -387,7 +471,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 }
                 playerPreparing = false;
                 playerPrepared = true;
-                if (!canAutoStart()) {
+                if (externalSessionPresent) {
                     releasePlayer();
                     return;
                 }
@@ -413,6 +497,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                     Log.e(TAG, "MediaPlayer prepared but failed to enter PLAYING state", startError);
                     updateNotification(statusMessage);
                     releasePlayer();
+                    if (session != null) session.setActive(false);
                     setPausedState();
                     return;
                 }
@@ -445,6 +530,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 statusMessage = "Lỗi giải mã MP4 (what=" + what + ", extra=" + extra + ")";
                 updateNotification(statusMessage);
                 releasePlayer();
+                if (session != null) session.setActive(false);
                 setPausedState();
                 return true;
             });
@@ -509,7 +595,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             setPausedState();
             Log.i(TAG, "Silent playlist paused: " + reason + ", positionMs=" + safeCurrentPosition());
         }
-        if (session != null) session.setActive(true);
+        if (session != null) session.setActive(!externalSessionPresent);
         if (!externalSessionPresent) showMediaNotification();
     }
 
@@ -601,10 +687,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
 
     private void setPausedState() {
         if (session != null) {
-            session.setActive(true);
+            session.setActive(!externalSessionPresent);
             updateMetadata();
             publishPlaybackState(PlaybackState.STATE_PAUSED);
-            if (canAutoStart()) showMediaNotification();
+            if (!externalSessionPresent) showMediaNotification();
         }
     }
 
@@ -681,7 +767,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void showMediaNotification() {
-        if (!canAutoStart()) {
+        if (externalSessionPresent) {
             stopForeground(true);
             return;
         }
@@ -689,7 +775,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void updateNotification(String text) {
-        if (!canAutoStart()) {
+        if (externalSessionPresent) {
             stopForeground(true);
             return;
         }

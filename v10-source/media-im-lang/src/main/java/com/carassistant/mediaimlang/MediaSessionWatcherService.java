@@ -2,6 +2,7 @@ package com.carassistant.mediaimlang;
 
 import android.content.ComponentName;
 import android.media.session.MediaController;
+import android.media.session.MediaSession;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.os.Handler;
@@ -10,7 +11,12 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /** Monitors third-party MediaSession state off the main thread. */
 public final class MediaSessionWatcherService extends NotificationListenerService {
@@ -26,7 +32,18 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
     private HandlerThread workerThread;
     private Handler worker;
     private MediaSessionManager.OnActiveSessionsChangedListener sessionsListener;
+    private final Map<MediaSession.Token, ControllerRegistration> controllerCallbacks = new HashMap<>();
     private int lastReportedState = -1;
+
+    private static final class ControllerRegistration {
+        final MediaController controller;
+        final MediaController.Callback callback;
+
+        ControllerRegistration(MediaController controller, MediaController.Callback callback) {
+            this.controller = controller;
+            this.callback = callback;
+        }
+    }
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -59,12 +76,12 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
                     new ComponentName(this, MediaSessionWatcherService.class),
                     worker);
         } catch (RuntimeException error) {
-            Log.w(TAG, "Unable to register active-session listener", error);
+            Log.w(TAG, "Unable to register active-session listener; polling remains enabled", error);
             reportState(STATE_UNKNOWN);
         }
         worker.removeCallbacks(poll);
         worker.post(poll);
-        Log.i(TAG, "MediaSession monitor running on worker thread");
+        Log.i(TAG, "MediaSession monitor running on worker thread with callbacks and polling fallback");
     }
 
     private void startWorker() {
@@ -80,11 +97,10 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
             reportState(STATE_UNKNOWN);
             return;
         }
-        final int nextState;
+        final List<MediaController> sessions;
         try {
-            List<MediaController> sessions = currentManager.getActiveSessions(
+            sessions = currentManager.getActiveSessions(
                     new ComponentName(this, MediaSessionWatcherService.class));
-            nextState = classifySessions(sessions);
         } catch (SecurityException error) {
             Log.w(TAG, "Notification access lost while querying MediaSessions", error);
             reportState(STATE_UNKNOWN);
@@ -94,23 +110,93 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
             reportState(STATE_UNKNOWN);
             return;
         }
-        reportState(nextState);
+
+        updateControllerCallbacks(sessions);
+        reportState(classifySessions(sessions));
+    }
+
+    private void updateControllerCallbacks(List<MediaController> sessions) {
+        Set<MediaSession.Token> currentTokens = new HashSet<>();
+        if (sessions != null) {
+            for (MediaController controller : sessions) {
+                if (controller == null || isInternalSession(controller)) continue;
+                MediaSession.Token token;
+                try {
+                    token = controller.getSessionToken();
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Unable to read MediaSession token; polling fallback remains active", error);
+                    continue;
+                }
+                if (token == null) continue;
+                currentTokens.add(token);
+                if (controllerCallbacks.containsKey(token)) continue;
+
+                MediaController.Callback callback = new MediaController.Callback() {
+                    @Override public void onPlaybackStateChanged(PlaybackState state) {
+                        Handler current = worker;
+                        if (current != null) current.post(MediaSessionWatcherService.this::scanSessions);
+                    }
+
+                    @Override public void onSessionDestroyed() {
+                        Handler current = worker;
+                        if (current != null) current.post(MediaSessionWatcherService.this::scanSessions);
+                    }
+                };
+                try {
+                    controller.registerCallback(callback, worker);
+                    controllerCallbacks.put(token, new ControllerRegistration(controller, callback));
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Unable to register one session callback; polling fallback remains active", error);
+                }
+            }
+        }
+
+        Iterator<Map.Entry<MediaSession.Token, ControllerRegistration>> iterator =
+                controllerCallbacks.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<MediaSession.Token, ControllerRegistration> entry = iterator.next();
+            if (!currentTokens.contains(entry.getKey())) {
+                unregister(entry.getValue());
+                iterator.remove();
+            }
+        }
+    }
+
+    private void unregister(ControllerRegistration registration) {
+        try {
+            registration.controller.unregisterCallback(registration.callback);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Unable to unregister MediaController callback", error);
+        }
+    }
+
+    private boolean isInternalSession(MediaController controller) {
+        String packageName = controller.getPackageName();
+        return getPackageName().equals(packageName)
+                || "com.carassistant.v10".equals(packageName)
+                || "com.google.android.projection.gearhead".equals(packageName);
     }
 
     private int classifySessions(List<MediaController> sessions) {
         if (sessions == null) return STATE_ABSENT;
         for (MediaController controller : sessions) {
             if (controller == null) continue;
-            String packageName = controller.getPackageName();
-            if (getPackageName().equals(packageName)
-                    || "com.carassistant.v10".equals(packageName)
-                    || "com.google.android.projection.gearhead".equals(packageName)) continue;
             try {
+                if (isInternalSession(controller)) continue;
                 PlaybackState playbackState = controller.getPlaybackState();
                 if (playbackState == null) continue;
                 int value = playbackState.getState();
-                if (value == PlaybackState.STATE_PLAYING || value == PlaybackState.STATE_PAUSED) {
-                    Log.d(TAG, "External media priority: package=" + packageName + ", state=" + value);
+                // Buffering/connecting are treated as a short transition lock so the
+                // silent player cannot restart while a real app is beginning playback.
+                boolean requiresPriority = value == PlaybackState.STATE_PLAYING
+                        || value == PlaybackState.STATE_PAUSED
+                        || value == PlaybackState.STATE_BUFFERING
+                        || value == PlaybackState.STATE_CONNECTING
+                        || value == PlaybackState.STATE_FAST_FORWARDING
+                        || value == PlaybackState.STATE_REWINDING;
+                if (requiresPriority) {
+                    Log.d(TAG, "External media priority: package=" + controller.getPackageName()
+                            + ", state=" + value);
                     return STATE_PRESENT;
                 }
             } catch (RuntimeException error) {
@@ -150,6 +236,10 @@ public final class MediaSessionWatcherService extends NotificationListenerServic
                 Log.w(TAG, "Unable to unregister active-session listener", error);
             }
         }
+        for (ControllerRegistration registration : controllerCallbacks.values()) {
+            unregister(registration);
+        }
+        controllerCallbacks.clear();
         sessionsListener = null;
         worker = null;
         HandlerThread currentThread = workerThread;
