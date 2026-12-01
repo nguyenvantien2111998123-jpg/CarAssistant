@@ -215,7 +215,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             pauseRequested = true;
             playlistStartAttempted = false;
             pauseSilent("MediaSession state UNKNOWN");
-            releasePlayer();
+            // Keep a prepared, paused player so transport commands remain executable.
+            // Auto-play stays gated until the monitor reports a known ABSENT state.
             if (session != null) {
                 session.setActive(true);
                 publishPlaybackState(PlaybackState.STATE_PAUSED);
@@ -236,7 +237,8 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
         if (present) {
             pauseRequested = true;
             pauseSilent("real media session is PLAYING or PAUSED");
-            releasePlayer();
+            // Retain the prepared player in PAUSED state; release only on replacement,
+            // playback failure or service destruction.
             if (session != null) {
                 // Keep our session active and PAUSED so its transport callbacks remain available.
                 session.setActive(true);
@@ -306,7 +308,9 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
     }
 
     private void playTrack(int index, long positionMs, String reason, boolean manualRequest) {
-        if (!canAutoStart()) return;
+        // Manual transport commands may select/prepare a track while another app has
+        // priority; the player will remain PAUSED until auto-play is allowed again.
+        if (!canAutoStart() && !manualRequest) return;
         if (playlist.isEmpty()) {
             pendingTrackIndex = Math.floorMod(index, 3);
             pendingPositionMs = Math.max(0L, positionMs);
@@ -329,7 +333,7 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                         playlistPreparing = false;
                         statusMessage = "Đã nạp đủ 3 MP4, đang khởi tạo trình phát";
                         updateNotification(statusMessage);
-                        if (canAutoStart()) {
+                        if (canAutoStart() || pendingManualRequest) {
                             int target = pendingTrackIndex >= 0 ? pendingTrackIndex : index;
                             long targetPosition = pendingPositionMs;
                             String targetReason = pendingReason == null ? reason : pendingReason;
@@ -377,7 +381,10 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 playerPreparing = false;
                 playerPrepared = true;
                 if (!canAutoStart()) {
-                    releasePlayer();
+                    windowRunning = false;
+                    statusMessage = "Đã chuẩn bị playlist; chờ media bên ngoài kết thúc";
+                    setPausedState();
+                    Log.i(TAG, "Prepared MP4 retained PAUSED while external media has priority");
                     return;
                 }
                 if (pauseRequested) {
@@ -494,9 +501,13 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
             try { if (player.isPlaying()) player.pause(); } catch (RuntimeException ignored) { }
         }
         windowRunning = false;
+        // Publish PAUSED even when the player was already paused or still preparing.
+        setPausedState();
         if (wasRunning) {
-            setPausedState();
             Log.i(TAG, "Silent playlist paused: " + reason + ", positionMs=" + safeCurrentPosition());
+        } else {
+            Log.i(TAG, "Silent playlist held PAUSED: " + reason
+                    + ", prepared=" + playerPrepared + ", preparing=" + playerPreparing);
         }
         if (session != null) session.setActive(true);
         if (!externalSessionPresent) showMediaNotification();
@@ -577,9 +588,12 @@ public final class SilentMediaBrowserService extends MediaBrowserService {
                 | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
                 | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                 | PlaybackState.ACTION_SKIP_TO_QUEUE_ITEM
-                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PREPARE_FROM_MEDIA_ID
-                | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_FAST_FORWARD
-                | PlaybackState.ACTION_REWIND;
+                | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PREPARE_FROM_MEDIA_ID;
+        // Advertise seek only while a prepared player can execute the operation.
+        if (player != null && playerPrepared) {
+            actions |= PlaybackState.ACTION_SEEK_TO
+                    | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND;
+        }
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(actions)
                 .setState(state, safeCurrentPosition(), state == PlaybackState.STATE_PLAYING ? 1f : 0f)
