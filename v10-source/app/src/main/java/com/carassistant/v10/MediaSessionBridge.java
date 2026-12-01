@@ -1109,13 +1109,11 @@ public final class MediaSessionBridge extends NotificationListenerService {
 
     private void refreshControllers(List<MediaController> controllers) {
         MediaController chosen = null;
-        MediaController savedCandidate = null;
         MediaController checkpointCandidate = null;
         MediaController playingCandidate = null;
         MediaController activeCandidate = null;
         String checkpointPackage = getCheckpointPackage(this);
         if (checkpointPackage == null) checkpointPackage = getLastKnownPackage(this);
-        String lastPackage = getLastKnownPackage(this);
 
         if (controllers != null) {
             for (MediaController candidate : controllers) {
@@ -1127,10 +1125,6 @@ public final class MediaSessionBridge extends NotificationListenerService {
                 if (checkpointPackage != null && checkpointPackage.equals(candidatePackage)) {
                     checkpointCandidate = candidate;
                 }
-                if (savedCandidate == null && lastPackage != null
-                        && lastPackage.equals(candidatePackage)) {
-                    savedCandidate = candidate;
-                }
                 if (playingCandidate == null && candidateState != null
                         && candidateState.getState() == PlaybackState.STATE_PLAYING) {
                     playingCandidate = candidate;
@@ -1139,11 +1133,22 @@ public final class MediaSessionBridge extends NotificationListenerService {
             }
         }
 
-        // Every media app follows one identical selection path.
-        if (playingCandidate != null) chosen = playingCandidate;
-        else if (savedCandidate != null) chosen = savedCandidate;
-        else if (checkpointCandidate != null) chosen = checkpointCandidate;
-        else chosen = activeCandidate;
+        // Prefer an actually PLAYING source. If all sources are PAUSED, preserve the
+        // priority order returned by MediaSessionManager (activeCandidate is its first
+        // usable controller). Persisted package/checkpoint values are for restoration,
+        // not authority to take steering keys from the currently prioritized session.
+        String selectionReason;
+        if (playingCandidate != null) {
+            chosen = playingCandidate;
+            selectionReason = "playing-session";
+        } else {
+            chosen = activeCandidate;
+            selectionReason = "media-session-manager-priority";
+        }
+        Log.i(TAG, "Media controller selection reason=" + selectionReason
+                + ", selected=" + (chosen == null ? "none" : chosen.getPackageName())
+                + ", checkpoint=" + (checkpointCandidate == null
+                        ? "none" : checkpointCandidate.getPackageName()));
 
         MediaController previous = activeController;
         if (previous != chosen) {
