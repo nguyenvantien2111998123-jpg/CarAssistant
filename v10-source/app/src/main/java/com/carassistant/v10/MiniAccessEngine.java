@@ -102,9 +102,9 @@ public final class MiniAccessEngine {
             long startedAt = prefs.getLong("started_at", 0L);
             int expectedDisplayId = prefs.getInt("target_display_id", -1);
 
-            // If the accessibility path already selected a result, let its Play phase finish.
+            // Own both projected-display phases: result selection and Play action.
             if (!expectedPackage.equals(packageName) || !expectedQuery.equals(query)
-                    || !"search".equals(phase)) {
+                    || !("search".equals(phase) || "play".equals(phase))) {
                 stop();
                 return;
             }
@@ -153,21 +153,29 @@ public final class MiniAccessEngine {
             task.addOnSuccessListener(text -> {
                 inFlight = false;
                 if (!running) return;
-                Candidate candidate = findCandidate(text, expectedQuery,
-                        bitmap.getWidth(), bitmap.getHeight());
+                SharedPreferences current = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                String currentPhase = current.getString("phase", "");
+                Candidate candidate = "search".equals(currentPhase)
+                        ? findCandidate(text, expectedQuery, bitmap.getWidth(), bitmap.getHeight())
+                        : findPlayCandidate(text, bitmap.getWidth(), bitmap.getHeight());
                 if (candidate != null && requestStillPending(expectedDisplayId)) {
-                    SharedPreferences current = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                    // Advance to the Play phase instead of clearing the request.
-                    // The result tap is only step one: the accessibility service must
-                    // still locate and click the actual Play control on the result screen.
-                    current.edit().putString("phase", "play")
-                            .putBoolean("mini_engine_active", false).apply();
-                    ownsPendingRequest = false;
-                    Log.i(TAG, "OCR matched projected search result; tapping display="
-                            + expectedDisplayId + " x=" + candidate.x + " y=" + candidate.y);
-                    projectionSession.tap(candidate.x, candidate.y);
-                    running = false;
-                    handler.removeCallbacks(scanTask);
+                    if ("search".equals(currentPhase)) {
+                        Log.i(TAG, "OCR selected projected search result; next scan locates Play");
+                        projectionSession.tap(candidate.x, candidate.y);
+                        current.edit().putString("phase", "play")
+                                .putBoolean("mini_engine_active", true).apply();
+                        ownsPendingRequest = true;
+                        scheduleRetry();
+                    } else {
+                        Log.i(TAG, "OCR found projected Play control; sending Play tap");
+                        projectionSession.tap(candidate.x, candidate.y);
+                        current.edit().putString("phase", "await_session")
+                                .putBoolean("mini_engine_active", false)
+                                .putBoolean("accessibility_selection_done", true).apply();
+                        ownsPendingRequest = false;
+                        running = false;
+                        handler.removeCallbacks(scanTask);
+                    }
                 } else {
                     scheduleRetry();
                 }
@@ -188,7 +196,8 @@ public final class MiniAccessEngine {
         if (isHandoffOwned(prefs)) return false;
         return expectedPackage.equals(prefs.getString("target_package", ""))
                 && expectedQuery.equals(prefs.getString("query", ""))
-                && "search".equals(prefs.getString("phase", ""))
+                && ("search".equals(prefs.getString("phase", ""))
+                    || "play".equals(prefs.getString("phase", "")))
                 && expectedDisplayId == prefs.getInt("target_display_id", -1)
                 && projectionSession != null && projectionSession.isActive()
                 && projectionSession.getDisplayId() == expectedDisplayId;
@@ -247,6 +256,31 @@ public final class MiniAccessEngine {
             Log.i(TAG, "OCR candidate text='" + best.text + "' score=" + best.score
                     + " frame=" + imageWidth + "x" + imageHeight);
         }
+        return best;
+    }
+
+    private static Candidate findPlayCandidate(Text recognized, int imageWidth, int imageHeight) {
+        Candidate best = null;
+        for (Text.TextBlock block : recognized.getTextBlocks()) {
+            for (Text.Line line : block.getLines()) {
+                Rect bounds = line.getBoundingBox();
+                if (bounds == null) continue;
+                String value = VoiceCommandParser.normalize(line.getText());
+                boolean playLabel = value.equals("play") || value.equals("phat")
+                        || value.equals("phat nhac") || value.equals("tiep tuc")
+                        || value.equals("resume") || value.equals("reproducir")
+                        || value.equals("lecture");
+                if (!playLabel) continue;
+                if (bounds.width() < imageWidth * 0.025f
+                        || bounds.centerY() < imageHeight * 0.12f
+                        || bounds.centerY() > imageHeight * 0.92f) continue;
+                int score = bounds.width() * 2 - Math.abs(bounds.centerY() - imageHeight / 2);
+                if (best == null || score > best.score) {
+                    best = new Candidate(bounds.centerX(), bounds.centerY(), score, line.getText());
+                }
+            }
+        }
+        if (best != null) Log.i(TAG, "OCR Play candidate='" + best.text + "'");
         return best;
     }
 
