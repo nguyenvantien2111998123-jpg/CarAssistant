@@ -56,7 +56,6 @@ public final class MediaAutoRestoreService extends Service {
     private boolean completed;
     private boolean connectionStabilized;
     private boolean mediaRecoveryFinished;
-    private boolean homeWynRequested;
     private boolean wynHomeScheduled;
     private boolean finishHomeInFlight;
 
@@ -120,7 +119,14 @@ public final class MediaAutoRestoreService extends Service {
                 launchShell.run(5, "input keyevent 3");
                 homeSent = true;
             } catch (RuntimeException error) {
-                Log.e(TAG, "WYN Home command failed after 30 seconds", error);
+                Log.w(TAG, "WYN Home keyevent failed; trying Android HOME intent", error);
+                try {
+                    launchShell.run(5,
+                            "am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+                    homeSent = true;
+                } catch (RuntimeException fallbackError) {
+                    Log.e(TAG, "WYN Home fallback also failed", fallbackError);
+                }
             }
             final boolean sent = homeSent;
             handler.post(() -> {
@@ -275,11 +281,7 @@ public final class MediaAutoRestoreService extends Service {
                 + "; checkpoint recovery is finished");
     }
 
-    /**
-     * Finish only the media-recovery workflow. Persist the app task for immediate
-     * projection when V10 opens, then publish a completion event. A separate
-     * receiver backgrounds the phone task and starts the independent WYN flow.
-     */
+    /** Send Home after the media attempt, then publish the projection-ready state. */
     private void finishMediaRecovery(String reason) {
         if (mediaRecoveryFinished || finishHomeInFlight) return;
         mediaRecoveryFinished = true;
@@ -299,7 +301,14 @@ public final class MediaAutoRestoreService extends Service {
                 launchShell.run(5, "input keyevent 3");
                 homeSent = true;
             } catch (RuntimeException error) {
-                Log.e(TAG, "Final media Home command failed", error);
+                Log.w(TAG, "Final media Home keyevent failed; trying Android HOME intent", error);
+                try {
+                    launchShell.run(5,
+                            "am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+                    homeSent = true;
+                } catch (RuntimeException fallbackError) {
+                    Log.e(TAG, "Final media Home fallback also failed", fallbackError);
+                }
             }
             final boolean sent = homeSent;
             handler.post(() -> completeMediaRecoveryAfterHome(reason, sent));
@@ -342,25 +351,6 @@ public final class MediaAutoRestoreService extends Service {
                 + "; projectionReady=" + !TextUtils.isEmpty(expectedPackage)
                 + "; finalHomeSent=" + homeSent
                 + "; source task remains in background");
-    }
-
-    /** One-shot handoff: Home now, then WYN exactly one second after Home command. */
-    private boolean requestHomeThenWyn(String reason) {
-        if (homeWynRequested) return false;
-        homeWynRequested = true;
-        try {
-            Intent finished = new Intent(MediaRestoreCompleteReceiver.ACTION)
-                    .setComponent(new ComponentName(this, MediaRestoreCompleteReceiver.class))
-                    .putExtra("restore_result", reason)
-                    .putExtra("source_package", expectedPackage == null ? "" : expectedPackage);
-            sendBroadcast(finished);
-            Log.i(TAG, "MEDIA_HOME_WYN_HANDOFF reason=" + reason);
-            return true;
-        } catch (RuntimeException error) {
-            homeWynRequested = false;
-            Log.e(TAG, "Could not publish Home/WYN handoff: " + reason, error);
-            return false;
-        }
     }
 
     private void beginRestoreDeadline() {
@@ -500,7 +490,6 @@ public final class MediaAutoRestoreService extends Service {
         completed = false;
         connectionStabilized = false;
         mediaRecoveryFinished = false;
-        homeWynRequested = false;
         wynHomeScheduled = false;
         finishHomeInFlight = false;
         handler.removeCallbacks(wynHomeAfter30Seconds);
