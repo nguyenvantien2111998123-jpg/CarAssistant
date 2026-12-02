@@ -22,13 +22,21 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
 
         if (!context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE)
                 .getBoolean("enabled", true)) {
-            Log.i(TAG, "WYN automation disabled; skip WYN and continue to media restore");
+            Log.i(TAG, "WYN automation disabled; skip WYN and start media restore");
             flow.edit().putString("automation_owner", "MEDIA_START_PENDING").commit();
-            startMediaTimer(context);
+            startMediaRestoreNow(context);
             return;
         }
 
         flow.edit().putString("automation_owner", "WYN_LOADING").commit();
+        context.getSharedPreferences("wyn_auto_start", Context.MODE_PRIVATE).edit()
+                .putBoolean("background_after_load", false)
+                .putBoolean("waiting_for_home_screen", false)
+                .remove("launch_requested_elapsed")
+                .remove("launch_accepted_elapsed")
+                .remove("home_deadline_elapsed")
+                .remove("home_at")
+                .commit();
         RootShellSession.EXEC.execute(() -> {
             RootShellSession shell = new RootShellSession();
             try {
@@ -44,6 +52,17 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
             flow.edit().putString("automation_owner", "WYN_ACTIVE").commit();
             startMediaTimer(context);
         });
+    }
+
+    private static void startMediaRestoreNow(Context context) {
+        Intent begin = new Intent(context, MediaAutoRestoreService.class)
+                .setAction(MediaAutoRestoreService.ACTION_BEGIN_AFTER_WYN);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(begin);
+            else context.startService(begin);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Could not start media restore after skipping WYN", error);
+        }
     }
 
     private static void startMediaTimer(Context context) {
