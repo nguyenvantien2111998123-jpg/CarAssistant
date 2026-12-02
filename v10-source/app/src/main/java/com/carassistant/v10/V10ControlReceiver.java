@@ -86,7 +86,7 @@ public final class V10ControlReceiver
         }
     }
 
-    private static void startPhoneVoiceAssistant(Context context) {
+    private static void startPhoneVoiceAssistant(Context context, BroadcastReceiver.PendingResult pendingResult) {
         final String activityName = context.getPackageName() + "/.V10DashboardActivity";
         final String extraName = V10DashboardActivity.EXTRA_START_PHONE_VOICE;
         RootShellSession.EXEC.execute(() -> {
@@ -108,6 +108,7 @@ public final class V10ControlReceiver
                 }
             } finally {
                 shell.destroy();
+                if (pendingResult != null) pendingResult.finish();
             }
         });
     }
@@ -146,11 +147,11 @@ public final class V10ControlReceiver
         if ("com.carassistant.v10.STEERING_VOICE".equals(action)) {
             Log.i("CarAssistantSteering", "DIAG_STEERING_VOICE received");
             V10CarActivity activity = V10SessionStore.getCurrentActivity();
-            if (activity != null) {
-                activity.handleSteeringVoice();
-            } else if (!V10SessionStore.hasCarActivityOpenedThisSession(context)) {
+            if (!V10SessionStore.hasCarActivityOpenedThisSession(context)) {
                 Log.i("CarAssistantSteering", "DIAG_PHONE_VOICE_FALLBACK; AA activity not opened this session");
-                startPhoneVoiceAssistant(context);
+                startPhoneVoiceAssistant(context, goAsync());
+            } else if (activity != null) {
+                activity.handleSteeringVoice();
             } else {
                 V10SessionStore.requestPendingSteeringVoice();
                 Log.w("CarAssistantSteering", "DIAG_STEERING_VOICE_QUEUED_NO_CAR_ACTIVITY; "
