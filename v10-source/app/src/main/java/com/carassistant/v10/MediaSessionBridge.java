@@ -996,6 +996,11 @@ public final class MediaSessionBridge extends NotificationListenerService {
 
         android.content.SharedPreferences prefs = getSharedPreferences(
                 RESUME_PREFS, Context.MODE_PRIVATE);
+        boolean wasConnected = prefs.getBoolean(AA_CONNECTED_PREF, false);
+        if (!wasConnected) {
+            V10SessionStore.resetCarActivityOpened(this);
+            Log.i(TAG, "New Android Auto connection; reset CarAsistant AA-open session flag");
+        }
         prefs.edit().putBoolean(AA_CONNECTED_PREF, true)
                 .putInt(AA_NOTIFICATION_ID_PREF, sbn.getId())
                 .putString(AA_NOTIFICATION_TAG_PREF, sbn.getTag() == null ? "" : sbn.getTag())
@@ -1107,7 +1112,8 @@ public final class MediaSessionBridge extends NotificationListenerService {
                             .remove(AA_NOTIFICATION_ID_PREF)
                             .remove(AA_NOTIFICATION_TAG_PREF)
                             .apply();
-                    Log.i(TAG, "Android Auto connection notification removed; no replacement remains");
+                    V10SessionStore.resetCarActivityOpened(this);
+                    Log.i(TAG, "Android Auto connection notification removed; no replacement remains; reset AA-open flag");
                 } else {
                     Log.i(TAG, "Android Auto connection notification replaced; keeping AA session active");
                 }
