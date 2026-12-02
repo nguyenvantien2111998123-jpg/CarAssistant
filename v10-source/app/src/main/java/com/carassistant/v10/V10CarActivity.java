@@ -273,6 +273,7 @@ public final class V10CarActivity
 
         V10SessionStore
                 .setCurrentActivity(this);
+        V10SessionStore.markCarActivityOpened(this);
 
         IntentFilter wynSettingsFilter =
                 new IntentFilter("com.carassistant.v10.ACTION_WYN_DISPLAY_SETTINGS_CHANGED");
