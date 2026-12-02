@@ -43,7 +43,8 @@ final class PhoneVoiceCommandHost implements VoiceCommandRouter.Host {
             }
         }
         if (selected == null) {
-            selected = V10SessionStore.getDefaultVoiceApp(activity, category);
+            String settingsCategory = "nearby".equals(category) ? "navigation" : category;
+            selected = V10SessionStore.getDefaultVoiceApp(activity, settingsCategory);
             if (selected != null) label = appLabel(selected);
         }
         if (selected == null) {
