@@ -20,6 +20,7 @@ public final class V10SessionStore {
     private static final String DEFAULT_VIDEO = "voice_default_video";
     private static final String DEFAULT_TV = "voice_default_tv";
 
+    private static final String AA_CAR_ACTIVITY_OPENED = "aa_car_activity_opened_this_session";
     private static volatile V10CarActivity currentActivity;
     private static volatile boolean pendingSteeringVoice;
 
@@ -171,6 +172,19 @@ public final class V10SessionStore {
 
     public static void clearTarget(Context context) {
         prefs(context).edit().remove(TARGET).apply();
+    }
+
+    public static void markCarActivityOpened(Context context) {
+        prefs(context).edit().putBoolean(AA_CAR_ACTIVITY_OPENED, true).apply();
+    }
+
+    public static boolean hasCarActivityOpenedThisSession(Context context) {
+        return prefs(context).getBoolean(AA_CAR_ACTIVITY_OPENED, false);
+    }
+
+    public static void resetCarActivityOpened(Context context) {
+        prefs(context).edit().putBoolean(AA_CAR_ACTIVITY_OPENED, false).apply();
+        pendingSteeringVoice = false;
     }
 
     public static void requestPendingSteeringVoice() { pendingSteeringVoice = true; }
