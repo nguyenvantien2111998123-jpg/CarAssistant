@@ -82,7 +82,22 @@ final class PhoneVoiceCommandHost implements VoiceCommandRouter.Host {
                         : "geo:0,0?q=" + encoded;
             }
         }
-        if (!launch(selected, uri)) return null;
+        if (uri != null && ("music".equals(category) || "video".equals(category))) {
+            activity.getSharedPreferences("phone_voice_autoplay", Activity.MODE_PRIVATE).edit()
+                    .putString("target_package", selected.getPackageName())
+                    .putString("query", query.trim())
+                    .putString("phase", "search")
+                    .putInt("target_display_id", 0)
+                    .putLong("started_at", System.currentTimeMillis())
+                    .putBoolean("mini_engine_active", false)
+                    .putBoolean("accessibility_selection_done", false)
+                    .apply();
+        }
+        if (!launch(selected, uri)) {
+            activity.getSharedPreferences("phone_voice_autoplay", Activity.MODE_PRIVATE).edit()
+                    .putString("phase", "").remove("query").remove("target_package").apply();
+            return null;
+        }
         return label == null ? selected.getPackageName() : label;
     }
 
