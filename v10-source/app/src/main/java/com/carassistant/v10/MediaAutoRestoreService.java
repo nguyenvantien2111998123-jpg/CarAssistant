@@ -76,6 +76,8 @@ public final class MediaAutoRestoreService extends Service {
                 handler.removeCallbacks(restoreAttempt);
                 handler.removeCallbacks(connectionStabilizer);
                 handler.removeCallbacks(restoreDeadline);
+                handler.removeCallbacks(wynHomeAfter30Seconds);
+                wynHomeScheduled = false;
                 V10PaneWarmupHost.releaseIfHeadless(MediaAutoRestoreService.this);
                 stopForeground(true);
                 stopSelf();
@@ -123,14 +125,13 @@ public final class MediaAutoRestoreService extends Service {
             final boolean sent = homeSent;
             handler.post(() -> {
                 Log.i(TAG, "WYN_HOME_RESULT sent=" + sent
-                        + "; media restore starts after " + POST_WYN_HOME_DELAY_MS + "ms");
-                handler.postDelayed(this::beginMediaRecoveryAfterWyn, POST_WYN_HOME_DELAY_MS);
+                        + "; starting media checkpoint restore immediately");
+                beginMediaRecoveryAfterWyn();
             });
         });
     };
 
     private static final long WYN_WAIT_MS = 30000L;
-    private static final long POST_WYN_HOME_DELAY_MS = 1000L;
 
     private void beginMediaRecoveryAfterWyn() {
         if (mediaRecoveryFinished || restoreStartedAt != 0L) return;
@@ -485,6 +486,8 @@ public final class MediaAutoRestoreService extends Service {
             handler.removeCallbacks(disconnectMonitor);
             handler.removeCallbacks(connectionStabilizer);
             handler.removeCallbacks(restoreDeadline);
+            handler.removeCallbacks(wynHomeAfter30Seconds);
+            wynHomeScheduled = false;
             V10PaneWarmupHost.releaseIfHeadless(this);
             stopForeground(true);
             stopSelf(startId);
