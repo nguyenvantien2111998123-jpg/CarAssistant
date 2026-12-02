@@ -86,6 +86,32 @@ public final class V10ControlReceiver
         }
     }
 
+    private static void startPhoneVoiceAssistant(Context context) {
+        final String activityName = context.getPackageName() + "/.V10DashboardActivity";
+        final String extraName = V10DashboardActivity.EXTRA_START_PHONE_VOICE;
+        RootShellSession.EXEC.execute(() -> {
+            RootShellSession shell = new RootShellSession();
+            try {
+                shell.run(6, "am start -n " + activityName
+                        + " --ez " + extraName + " true -f 0x10000000");
+                Log.i("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_LAUNCH_REQUESTED");
+            } catch (RuntimeException rootError) {
+                Log.w("CarAssistantSteering", "Root launch failed; trying app context", rootError);
+                try {
+                    Intent fallback = new Intent(context, V10DashboardActivity.class)
+                            .putExtra(extraName, true)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    context.startActivity(fallback);
+                } catch (RuntimeException launchError) {
+                    Log.e("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_LAUNCH_FAILED", launchError);
+                }
+            } finally {
+                shell.destroy();
+            }
+        });
+    }
+
     @Override
     public void onReceive(
             Context context,
@@ -122,10 +148,13 @@ public final class V10ControlReceiver
             V10CarActivity activity = V10SessionStore.getCurrentActivity();
             if (activity != null) {
                 activity.handleSteeringVoice();
+            } else if (!V10SessionStore.hasCarActivityOpenedThisSession(context)) {
+                Log.i("CarAssistantSteering", "DIAG_PHONE_VOICE_FALLBACK; AA activity not opened this session");
+                startPhoneVoiceAssistant(context);
             } else {
                 V10SessionStore.requestPendingSteeringVoice();
                 Log.w("CarAssistantSteering", "DIAG_STEERING_VOICE_QUEUED_NO_CAR_ACTIVITY; "
-                        + "will deliver when CarAsistant AA activity resumes");
+                        + "AA mode was already initialized in this session");
             }
             return;
         }
