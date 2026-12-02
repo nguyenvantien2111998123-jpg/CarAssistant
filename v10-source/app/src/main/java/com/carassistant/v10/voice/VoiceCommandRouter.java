@@ -27,10 +27,16 @@ public final class VoiceCommandRouter {
 
     private final VoiceCommandParser parser = new VoiceCommandParser();
     private final Host host;
+    private final boolean phoneMode;
 
     public VoiceCommandRouter(Host host) {
+        this(host, false);
+    }
+
+    public VoiceCommandRouter(Host host, boolean phoneMode) {
         if (host == null) throw new IllegalArgumentException("host must not be null");
         this.host = host;
+        this.phoneMode = phoneMode;
     }
 
     /**
@@ -104,10 +110,12 @@ public final class VoiceCommandRouter {
         if ("music".equals(category) || "video".equals(category)) {
             String mediaType = "music".equals(category) ? "nhạc" : "video";
             if (command.argument.isEmpty()) {
-                return new Result(true, "Đang mở " + opened + " trên màn hình chiếu.", false);
+                return new Result(true, "Đang mở " + opened
+                        + (phoneMode ? " trên điện thoại." : " trên màn hình chiếu."), false);
             }
-            return new Result(true, "Đang mở " + opened + " trên màn hình chiếu để tìm và phát "
-                    + mediaType + " \"" + command.argument + "\". Khả năng tự phát còn tùy ứng dụng.", false);
+            return new Result(true, "Đang mở " + opened + (phoneMode ? " trên điện thoại" : " trên màn hình chiếu")
+                    + " để tìm và phát " + mediaType + " \"" + command.argument
+                    + "\". Khả năng tự phát còn tùy ứng dụng.", false);
         }
         if ("tv".equals(category)) {
             if (command.argument.isEmpty()) {
