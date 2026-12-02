@@ -30,6 +30,8 @@ public final class MediaAutoRestoreService extends Service {
             "com.carassistant.v10.action.AA_DISCONNECTED";
     public static final String ACTION_BEGIN_AFTER_WYN =
             "com.carassistant.v10.action.BEGIN_MEDIA_AFTER_WYN";
+    public static final String ACTION_WYN_LAUNCH_ACCEPTED =
+            "com.carassistant.v10.action.WYN_LAUNCH_ACCEPTED";
 
     private static final String TAG = "CarAssistantMediaResume";
     private static final String CHANNEL = "carassistant_media_restore";
@@ -55,12 +57,14 @@ public final class MediaAutoRestoreService extends Service {
     private boolean connectionStabilized;
     private boolean mediaRecoveryFinished;
     private boolean homeWynRequested;
+    private boolean wynHomeScheduled;
+    private boolean finishHomeInFlight;
 
     private final Runnable restoreDeadline = () -> {
         if (mediaRecoveryFinished || restoreStartedAt == 0L) return;
         long elapsed = SystemClock.elapsedRealtime() - restoreStartedAt;
         Log.w(TAG, "MEDIA_RESTORE_DEADLINE elapsedMs=" + elapsed
-                + "; sending Home and continuing to WYN without further verification");
+                + "; ending restore and sending final Home without further verification");
         finishMediaRecovery("restore_deadline_15s");
     };
 
@@ -93,7 +97,7 @@ public final class MediaAutoRestoreService extends Service {
                 return;
             }
             connectionStabilized = true;
-            Log.i(TAG, "AA connection stable; starting WYN-first sequence before media restore");
+            Log.i(TAG, "AA connection stable; launching WYN before media restore");
             getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
                     .putString("automation_owner", "WYN_START_PENDING")
                     .apply();
@@ -103,6 +107,30 @@ public final class MediaAutoRestoreService extends Service {
             sendBroadcast(startWyn);
         }
     };
+
+    private final Runnable wynHomeAfter30Seconds = () -> {
+        wynHomeScheduled = false;
+        if (!connectionStabilized || mediaRecoveryFinished) return;
+        Log.i(TAG, "WYN_30S_ELAPSED; sending Home before media checkpoint restore");
+        RootShellSession.EXEC.execute(() -> {
+            boolean homeSent = false;
+            try {
+                launchShell.run(5, "input keyevent 3");
+                homeSent = true;
+            } catch (RuntimeException error) {
+                Log.e(TAG, "WYN Home command failed after 30 seconds", error);
+            }
+            final boolean sent = homeSent;
+            handler.post(() -> {
+                Log.i(TAG, "WYN_HOME_RESULT sent=" + sent
+                        + "; media restore starts after " + POST_WYN_HOME_DELAY_MS + "ms");
+                handler.postDelayed(this::beginMediaRecoveryAfterWyn, POST_WYN_HOME_DELAY_MS);
+            });
+        });
+    };
+
+    private static final long WYN_WAIT_MS = 30000L;
+    private static final long POST_WYN_HOME_DELAY_MS = 1000L;
 
     private void beginMediaRecoveryAfterWyn() {
         if (mediaRecoveryFinished || restoreStartedAt != 0L) return;
@@ -252,13 +280,33 @@ public final class MediaAutoRestoreService extends Service {
      * receiver backgrounds the phone task and starts the independent WYN flow.
      */
     private void finishMediaRecovery(String reason) {
-        if (mediaRecoveryFinished) return;
+        if (mediaRecoveryFinished || finishHomeInFlight) return;
         mediaRecoveryFinished = true;
+        finishHomeInFlight = true;
         completed = true;
         handler.removeCallbacks(restoreAttempt);
         handler.removeCallbacks(restoreDeadline);
+        handler.removeCallbacks(wynHomeAfter30Seconds);
         markAccessibilityRestoreComplete(reason);
+        updateForegroundStatus("Đưa ứng dụng media về nền");
 
+        // Always send Home after the restore attempt, including timeout/failure paths.
+        // This backgrounds the source task without force-stopping or removing it.
+        RootShellSession.EXEC.execute(() -> {
+            boolean homeSent = false;
+            try {
+                launchShell.run(5, "input keyevent 3");
+                homeSent = true;
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Final media Home command failed", error);
+            }
+            final boolean sent = homeSent;
+            handler.post(() -> completeMediaRecoveryAfterHome(reason, sent));
+        });
+    }
+
+    private void completeMediaRecoveryAfterHome(String reason, boolean homeSent) {
+        finishHomeInFlight = false;
         android.content.SharedPreferences.Editor projection =
                 getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
                         .putBoolean("media_projection_ready", !TextUtils.isEmpty(expectedPackage))
@@ -291,7 +339,8 @@ public final class MediaAutoRestoreService extends Service {
         V10CarActivity.notifyMediaProjectionReady();
         Log.i(TAG, "MEDIA_RECOVERY_FINISHED reason=" + reason
                 + "; projectionReady=" + !TextUtils.isEmpty(expectedPackage)
-                + "; WYN already completed before media restore");
+                + "; finalHomeSent=" + homeSent
+                + "; source task remains in background");
     }
 
     /** One-shot handoff: Home now, then WYN exactly one second after Home command. */
@@ -409,6 +458,18 @@ public final class MediaAutoRestoreService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_RESTORE : intent.getAction();
+        if (ACTION_WYN_LAUNCH_ACCEPTED.equals(action)) {
+            if (!connectionStabilized || mediaRecoveryFinished || wynHomeScheduled) {
+                Log.w(TAG, "Ignoring WYN launch acknowledgement; flow is not ready or timer exists");
+                return START_STICKY;
+            }
+            getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                    .putString("automation_owner", "WYN_ACTIVE").commit();
+            wynHomeScheduled = true;
+            Log.i(TAG, "WYN_LAUNCH_ACCEPTED; starting exact 30000ms Home timer");
+            handler.postDelayed(wynHomeAfter30Seconds, WYN_WAIT_MS);
+            return START_STICKY;
+        }
         if (ACTION_BEGIN_AFTER_WYN.equals(action)) {
             if (!connectionStabilized) {
                 Log.w(TAG, "Media start requested before AA connection stabilized; ignoring");
@@ -437,6 +498,9 @@ public final class MediaAutoRestoreService extends Service {
         connectionStabilized = false;
         mediaRecoveryFinished = false;
         homeWynRequested = false;
+        wynHomeScheduled = false;
+        finishHomeInFlight = false;
+        handler.removeCallbacks(wynHomeAfter30Seconds);
         boolean paneWarm = V10PaneWarmupHost.start(this);
         Log.i(TAG, "Visible media pane prewarm at AA connect=" + paneWarm);
         getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
@@ -501,6 +565,7 @@ public final class MediaAutoRestoreService extends Service {
         handler.removeCallbacks(disconnectMonitor);
         handler.removeCallbacks(connectionStabilizer);
         handler.removeCallbacks(restoreDeadline);
+        handler.removeCallbacks(wynHomeAfter30Seconds);
         launchShell.destroy();
         if (instance == this) instance = null;
         super.onDestroy();
