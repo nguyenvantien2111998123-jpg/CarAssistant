@@ -992,17 +992,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
         appendNotificationText(content, extras.getCharSequence(Notification.EXTRA_SUB_TEXT));
         appendNotificationText(content, extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
         String message = content.toString().toLowerCase(java.util.Locale.ROOT);
-
-        // Require an explicit connected-state phrase, not just any Gearhead notification.
-        boolean disconnected = message.contains("disconnected")
-                || message.contains("not connected")
-                || message.contains("đã ngắt kết nối")
-                || message.contains("mất kết nối");
-        boolean connected = !disconnected && (message.contains("connected")
-                || message.contains("đã kết nối")
-                || message.contains("connecté")
-                || message.contains("verbunden"));
-        if (!connected) return;
+        if (!isAndroidAutoConnectedNotification(sbn, message)) return;
 
         android.content.SharedPreferences prefs = getSharedPreferences(
                 RESUME_PREFS, Context.MODE_PRIVATE);
@@ -1033,6 +1023,39 @@ public final class MediaSessionBridge extends NotificationListenerService {
         }
     }
 
+    private static boolean isAndroidAutoConnectedNotification(
+            StatusBarNotification sbn, String message) {
+        if (sbn == null || message == null) return false;
+        String normalized = message.toLowerCase(java.util.Locale.ROOT);
+        boolean disconnected = normalized.contains("disconnected")
+                || normalized.contains("not connected")
+                || normalized.contains("đã ngắt kết nối")
+                || normalized.contains("mất kết nối")
+                || normalized.contains("connection lost")
+                || normalized.contains("ngắt kết nối");
+        if (disconnected) return false;
+
+        boolean connectedPhrase = normalized.contains("connected")
+                || normalized.contains("đã kết nối")
+                || normalized.contains("connecté")
+                || normalized.contains("verbunden")
+                || normalized.contains("đang kết nối")
+                || normalized.contains("kết nối với ô tô")
+                || normalized.contains("car connected");
+        if (connectedPhrase) return true;
+
+        // Some Gearhead releases/locales publish the active projection as an
+        // ongoing "Android Auto" notification without a translatable Connected label.
+        Notification notification = sbn.getNotification();
+        CharSequence title = notification == null || notification.extras == null ? null
+                : notification.extras.getCharSequence(Notification.EXTRA_TITLE);
+        String titleText = title == null ? "" : title.toString().toLowerCase(java.util.Locale.ROOT);
+        boolean androidAutoTitle = titleText.contains("android auto");
+        boolean ongoingService = notification != null && sbn.isOngoing()
+                && Notification.CATEGORY_SERVICE.equals(notification.category);
+        return androidAutoTitle && (sbn.isOngoing() || ongoingService);
+    }
+
     private static void appendNotificationText(StringBuilder target, CharSequence value) {
         if (value == null || value.length() == 0) return;
         if (target.length() > 0) target.append(' ');
@@ -1051,13 +1074,43 @@ public final class MediaSessionBridge extends NotificationListenerService {
             // exact notification previously classified as its connected-state signal
             // may stop the headless display owner.
             if (sbn.getId() == expectedId && removedTag.equals(expectedTag)) {
-                prefs.edit().putBoolean(AA_CONNECTED_PREF, false)
-                        .remove(AA_TRIGGER_PREF)
-                        .remove(AA_TRIGGER_ELAPSED_PREF)
-                        .remove(AA_NOTIFICATION_ID_PREF)
-                        .remove(AA_NOTIFICATION_TAG_PREF)
-                        .apply();
-                Log.i(TAG, "Android Auto connection notification removed; media restore stop requested");
+                boolean replacementStillActive = false;
+                try {
+                    StatusBarNotification[] active = getActiveNotifications();
+                    if (active != null) {
+                        for (StatusBarNotification candidate : active) {
+                            if (candidate == null || !GEARHEAD_PACKAGE.equals(candidate.getPackageName())) continue;
+                            Notification n = candidate.getNotification();
+                            if (n == null || n.extras == null) continue;
+                            StringBuilder text = new StringBuilder();
+                            appendNotificationText(text, n.extras.getCharSequence(Notification.EXTRA_TITLE));
+                            appendNotificationText(text, n.extras.getCharSequence(Notification.EXTRA_TEXT));
+                            appendNotificationText(text, n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+                            if (isAndroidAutoConnectedNotification(candidate, text.toString())) {
+                                replacementStillActive = true;
+                                prefs.edit().putBoolean(AA_CONNECTED_PREF, true)
+                                        .putInt(AA_NOTIFICATION_ID_PREF, candidate.getId())
+                                        .putString(AA_NOTIFICATION_TAG_PREF,
+                                                candidate.getTag() == null ? "" : candidate.getTag())
+                                        .apply();
+                                break;
+                            }
+                        }
+                    }
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Could not re-check Android Auto notification after removal", error);
+                }
+                if (!replacementStillActive) {
+                    prefs.edit().putBoolean(AA_CONNECTED_PREF, false)
+                            .remove(AA_TRIGGER_PREF)
+                            .remove(AA_TRIGGER_ELAPSED_PREF)
+                            .remove(AA_NOTIFICATION_ID_PREF)
+                            .remove(AA_NOTIFICATION_TAG_PREF)
+                            .apply();
+                    Log.i(TAG, "Android Auto connection notification removed; no replacement remains");
+                } else {
+                    Log.i(TAG, "Android Auto connection notification replaced; keeping AA session active");
+                }
             }
         }
         refreshFromManager();
