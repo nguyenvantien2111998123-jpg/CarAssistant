@@ -2,6 +2,7 @@ package com.carassistant.v10;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -14,6 +15,9 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import com.carassistant.v10.voice.VoiceAssistantController;
+import com.carassistant.v10.voice.VoiceCommandRouter;
 
 /** Modern phone dashboard. It is deliberately isolated from the Android Auto projection runtime. */
 public final class V10DashboardActivity extends Activity {
@@ -29,7 +33,17 @@ public final class V10DashboardActivity extends Activity {
     private static final int ORANGE = Color.rgb(255, 174, 77);
 
     private LinearLayout root;
+    public static final String EXTRA_START_PHONE_VOICE =
+            "com.carassistant.v10.EXTRA_START_PHONE_VOICE";
+
     private LinearLayout content;
+    private VoiceAssistantController voiceAssistantController;
+    private TextView voiceStatusView;
+    private TextView voiceTranscriptView;
+    private TextView voiceButton;
+    private boolean resumed;
+    private boolean startVoiceOnResume;
+    private boolean permissionRequestPending;
     private int selectedTab = 0;
     private final String[] tabNames = {"Tổng quan", "Cài đặt", "Hệ thống"};
     private final String[] tabIcons = {"⌂", "⚙", "✓"};
@@ -41,11 +55,83 @@ public final class V10DashboardActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         buildShell();
         renderTab(0);
+        createPhoneVoiceAssistant();
+        startVoiceOnResume = getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_START_PHONE_VOICE, false);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         if (content != null && selectedTab == 0) renderTab(0);
+        if (startVoiceOnResume) {
+            startVoiceOnResume = false;
+            startPhoneVoiceAssistant();
+        }
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        if (voiceAssistantController != null) voiceAssistantController.cancelListening();
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (voiceAssistantController != null) {
+            voiceAssistantController.destroy();
+            voiceAssistantController = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_START_PHONE_VOICE, false)) {
+            startVoiceOnResume = true;
+            if (resumed) {
+                startVoiceOnResume = false;
+                startPhoneVoiceAssistant();
+            }
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 4103 && permissionRequestPending) {
+            permissionRequestPending = false;
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                if (voiceAssistantController != null) voiceAssistantController.startListening();
+            } else if (voiceStatusView != null) {
+                voiceStatusView.setText("Chưa được cấp quyền micro.");
+            }
+        }
+    }
+
+    private void createPhoneVoiceAssistant() {
+        voiceAssistantController = new VoiceAssistantController(
+                this,
+                (listening, status, transcript, showTranscript) -> {
+                    if (voiceStatusView != null) voiceStatusView.setText(status);
+                    if (voiceTranscriptView != null) {
+                        voiceTranscriptView.setText(transcript == null ? "" : transcript);
+                        voiceTranscriptView.setVisibility(showTranscript && transcript != null
+                                && !transcript.trim().isEmpty() ? View.VISIBLE : View.GONE);
+                    }
+                    if (voiceButton != null) {
+                        voiceButton.setText(listening ? "ĐANG NGHE  •  CHẠM ĐỂ HỦY" : "🎙  NÓI LỆNH");
+                    }
+                },
+                new VoiceCommandRouter(new PhoneVoiceCommandHost(this), true));
+    }
+
+    private void startPhoneVoiceAssistant() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissionRequestPending = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 4103);
+            return;
+        }
+        if (voiceAssistantController != null) voiceAssistantController.startListening();
     }
 
     private void buildShell() {
@@ -129,6 +215,26 @@ public final class V10DashboardActivity extends Activity {
         addMetric(row, "✧", "Trợ năng", accessibility ? "Đã bật" : "Tùy chọn", accessibility ? GREEN : BLUE);
 
         addInfoCard("THAO TÁC", "Dùng thanh điều hướng bên dưới để mở Cài đặt hoặc kiểm tra quyền hệ thống. Các cấu hình chi tiết chỉ xuất hiện tại một nơi.");
+
+        LinearLayout voiceCard = card(SURFACE, dp(18));
+        voiceCard.setOrientation(LinearLayout.VERTICAL);
+        addText(voiceCard, "TRỢ LÝ GIỌNG NÓI TRÊN ĐIỆN THOẠI", 11, CYAN, true);
+        addText(voiceCard, "Khi CarAsistant chưa được mở trên Android Auto, phím đúp Next sẽ kích hoạt trợ lý ngay tại đây.", 12, MUTED, false);
+        voiceStatusView = text("Sẵn sàng nhận lệnh.", 13, TEXT);
+        voiceStatusView.setPadding(0, dp(8), 0, dp(5));
+        voiceCard.addView(voiceStatusView);
+        voiceTranscriptView = text("", 14, CYAN);
+        voiceTranscriptView.setVisibility(View.GONE);
+        voiceCard.addView(voiceTranscriptView);
+        voiceButton = text("🎙  NÓI LỆNH", 13, Color.WHITE);
+        voiceButton.setGravity(Gravity.CENTER);
+        voiceButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        voiceButton.setBackground(shape(BLUE, dp(14), 0, 0));
+        voiceButton.setOnClickListener(v -> {
+            if (voiceAssistantController != null) voiceAssistantController.toggleListening();
+        });
+        voiceCard.addView(voiceButton, bottom(0, dp(48)));
+        content.addView(voiceCard, bottom(16));
         addFooter();
     }
 
