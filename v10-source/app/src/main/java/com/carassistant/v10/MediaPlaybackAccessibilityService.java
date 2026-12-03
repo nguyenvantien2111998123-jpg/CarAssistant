@@ -132,16 +132,16 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
 
     private final Runnable playRetry = new Runnable() {
         @Override public void run() {
-            if (isHandoffOwned()) {
-                automationHandler.removeCallbacks(this);
-                return;
-            }
             android.content.SharedPreferences voicePrefs =
                     getSharedPreferences(PHONE_VOICE_PREFS, MODE_PRIVATE);
             boolean phoneVoiceRequest = ("play".equals(voicePrefs.getString("phase", ""))
                     || "search".equals(voicePrefs.getString("phase", "")))
                     && voicePrefs.getLong("started_at", 0L) > 0L
                     && System.currentTimeMillis() - voicePrefs.getLong("started_at", 0L) <= MAX_PENDING_MS;
+            if (isHandoffOwned() && !phoneVoiceRequest) {
+                automationHandler.removeCallbacks(this);
+                return;
+            }
             android.content.SharedPreferences prefs = phoneVoiceRequest ? voicePrefs
                     : getSharedPreferences(PREFS, MODE_PRIVATE);
             String targetPackage = prefs.getString("target_package", "");
@@ -166,7 +166,7 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
             }
             boolean autoplayEnabled = getSharedPreferences(PREFS, MODE_PRIVATE)
                     .getBoolean("enabled", true);
-            if (!autoplayEnabled) {
+            if (!phoneVoiceRequest && !autoplayEnabled) {
                 prefs.edit().putString("phase", "await_session")
                         .putBoolean("accessibility_selection_done", true).apply();
                 Log.i(TAG, "Autoplay disabled; leaving source item selected and waiting for checkpoint PAUSE");
@@ -199,7 +199,7 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null || event.getPackageName() == null || isHandoffOwned()) return;
+        if (event == null || event.getPackageName() == null) return;
         String eventPackage = event.getPackageName().toString();
         android.content.SharedPreferences phoneVoicePrefs =
                 getSharedPreferences(PHONE_VOICE_PREFS, MODE_PRIVATE);
@@ -210,6 +210,7 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
                 && ("search".equals(phoneVoicePhase) || "play".equals(phoneVoicePhase))
                 && phoneVoiceStarted > 0L
                 && System.currentTimeMillis() - phoneVoiceStarted <= MAX_PENDING_MS;
+        if (isHandoffOwned() && !phoneVoiceMatches) return;
         android.content.SharedPreferences prefs = phoneVoiceMatches ? phoneVoicePrefs
                 : getSharedPreferences(PREFS, MODE_PRIVATE);
         String targetPackage = prefs.getString("target_package", "");
@@ -676,7 +677,6 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
      */
     private final Runnable searchRetry = new Runnable() {
         @Override public void run() {
-            if (isHandoffOwned()) return;
             android.content.SharedPreferences phoneVoicePrefs =
                     getSharedPreferences(PHONE_VOICE_PREFS, MODE_PRIVATE);
             String phoneVoicePhase = phoneVoicePrefs.getString("phase", "");
@@ -685,6 +685,7 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
                     || "play".equals(phoneVoicePhase))
                     && phoneVoiceStarted > 0L
                     && System.currentTimeMillis() - phoneVoiceStarted <= MAX_PENDING_MS;
+            if (isHandoffOwned() && !phoneVoiceRequest) return;
             android.content.SharedPreferences prefs = phoneVoiceRequest ? phoneVoicePrefs
                     : getSharedPreferences(PREFS, MODE_PRIVATE);
             String targetPackage = prefs.getString("target_package", "");
