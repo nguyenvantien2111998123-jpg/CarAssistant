@@ -255,7 +255,7 @@ public final class VoiceAssistantController {
             mainHandler.removeCallbacks(finalResultFallback);
 
             Intent intent = createRecognizerIntent();
-            notifyState(true, "Đang nghe…", "", true);
+            notifyState(true, "Đang khởi động micro…", "", true);
             announceListeningThenStart(intent);
         } catch (RuntimeException exception) {
             sessionActive = false;

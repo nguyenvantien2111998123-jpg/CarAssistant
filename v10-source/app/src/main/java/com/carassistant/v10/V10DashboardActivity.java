@@ -66,6 +66,9 @@ public final class V10DashboardActivity extends Activity {
         if (content != null && selectedTab == 0) renderTab(0);
         if (startVoiceOnResume) {
             startVoiceOnResume = false;
+            getSharedPreferences("phone_voice_autoplay", MODE_PRIVATE).edit()
+                    .putString("assistant_state", "ACTIVITY_RESUMED")
+                    .putLong("assistant_state_at", System.currentTimeMillis()).apply();
             startPhoneVoiceAssistant();
         }
     }
@@ -102,8 +105,11 @@ public final class V10DashboardActivity extends Activity {
             permissionRequestPending = false;
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 if (voiceAssistantController != null) voiceAssistantController.startListening();
-            } else if (voiceStatusView != null) {
-                voiceStatusView.setText("Chưa được cấp quyền micro.");
+            } else {
+                getSharedPreferences("phone_voice_autoplay", MODE_PRIVATE).edit()
+                        .putString("assistant_state", "MIC_PERMISSION_DENIED")
+                        .putLong("assistant_state_at", System.currentTimeMillis()).apply();
+                if (voiceStatusView != null) voiceStatusView.setText("Chưa được cấp quyền micro.");
             }
         }
     }
@@ -112,6 +118,17 @@ public final class V10DashboardActivity extends Activity {
         voiceAssistantController = new VoiceAssistantController(
                 this,
                 (listening, status, transcript, showTranscript) -> {
+                    android.content.SharedPreferences.Editor assistantState =
+                            getSharedPreferences("phone_voice_autoplay", MODE_PRIVATE).edit()
+                                    .putString("assistant_state", listening
+                                            ? ("Đang nghe…".equals(status) ? "LISTENING" : "STARTING")
+                                            : (status != null && (status.contains("quyền") || status.contains("Không"))
+                                                    ? "NEEDS_ATTENTION" : "STOPPED"))
+                                    .putLong("assistant_state_at", System.currentTimeMillis());
+                    if (listening && "Đang nghe…".equals(status)) {
+                        assistantState.putLong("assistant_listening_at", System.currentTimeMillis());
+                    }
+                    assistantState.apply();
                     if (voiceStatusView != null) voiceStatusView.setText(status);
                     if (voiceTranscriptView != null) {
                         voiceTranscriptView.setText(transcript == null ? "" : transcript);
@@ -127,6 +144,9 @@ public final class V10DashboardActivity extends Activity {
 
     private void startPhoneVoiceAssistant() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            getSharedPreferences("phone_voice_autoplay", MODE_PRIVATE).edit()
+                    .putString("assistant_state", "WAITING_PERMISSION")
+                    .putLong("assistant_state_at", System.currentTimeMillis()).apply();
             permissionRequestPending = true;
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 4103);
             return;

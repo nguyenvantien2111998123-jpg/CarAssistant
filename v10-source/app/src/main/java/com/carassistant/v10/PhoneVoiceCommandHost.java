@@ -91,12 +91,17 @@ final class PhoneVoiceCommandHost implements VoiceCommandRouter.Host {
                     .putLong("started_at", System.currentTimeMillis())
                     .putBoolean("mini_engine_active", false)
                     .putBoolean("accessibility_selection_done", false)
+                    .putLong("search_submitted_at", 0L)
+                    .putInt("youtube_history_stage", 0)
                     .apply();
         }
         if (!launch(selected, uri)) {
             activity.getSharedPreferences("phone_voice_autoplay", Activity.MODE_PRIVATE).edit()
                     .putString("phase", "").remove("query").remove("target_package").apply();
             return null;
+        }
+        if (uri != null && ("music".equals(category) || "video".equals(category))) {
+            MediaPlaybackAccessibilityService.requestPhoneVoiceAutomation();
         }
         return label == null ? selected.getPackageName() : label;
     }
