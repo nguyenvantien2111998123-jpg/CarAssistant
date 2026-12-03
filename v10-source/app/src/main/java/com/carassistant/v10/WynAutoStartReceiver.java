@@ -39,19 +39,48 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
                 .commit();
         RootShellSession.EXEC.execute(() -> {
             RootShellSession shell = new RootShellSession();
+            boolean launched = false;
+            String output = "";
             try {
-                String output = shell.run(8,
-                        "am start --user 0 --display 0 -n 'com.wynauto.wyn/.MainActivity'");
-                Log.i(TAG, "WYN_LAUNCH_ACCEPTED; fixed 30-second timer begins now; output=" + output);
-            } catch (RuntimeException error) {
-                // Continue the deterministic sequence even if Android rejects the launch.
-                Log.e(TAG, "WYN launch command failed; continue fixed wait before Home", error);
-            } finally {
-                shell.destroy();
+                output = shell.run(12,
+                        "am start -W --user 0 --display 0 "
+                                + "-n 'com.wynauto.wyn/com.wynauto.wyn.MainActivity'");
+                launched = isLaunchConfirmed(output);
+                Log.i(TAG, "WYN explicit launch result=" + launched + "; output=" + output);
+            } catch (RuntimeException firstError) {
+                Log.w(TAG, "WYN explicit Activity launch failed; trying launcher intent", firstError);
             }
-            flow.edit().putString("automation_owner", "WYN_ACTIVE").commit();
-            startMediaTimer(context);
+
+            if (!launched) {
+                try {
+                    output = shell.run(12,
+                            "am start -W --user 0 --display 0 "
+                                    + "-a android.intent.action.MAIN "
+                                    + "-c android.intent.category.LAUNCHER "
+                                    + "-p com.wynauto.wyn");
+                    launched = isLaunchConfirmed(output);
+                    Log.i(TAG, "WYN launcher fallback result=" + launched + "; output=" + output);
+                } catch (RuntimeException fallbackError) {
+                    Log.e(TAG, "WYN launcher fallback failed", fallbackError);
+                }
+            }
+            shell.destroy();
+
+            if (launched) {
+                flow.edit().putString("automation_owner", "WYN_ACTIVE").commit();
+                Log.i(TAG, "WYN_LAUNCH_CONFIRMED; start 30000ms timer only after ActivityManager confirms launch");
+                startMediaTimer(context);
+            } else {
+                flow.edit().putString("automation_owner", "MEDIA_START_PENDING").commit();
+                Log.e(TAG, "WYN_LAUNCH_FAILED; do not start the 30-second timer; continue media restore");
+                startMediaRestoreNow(context);
+            }
         });
+    }
+
+    private static boolean isLaunchConfirmed(String output) {
+        return output != null && output.contains("Status: ok")
+                && !output.contains("Error:") && !output.contains("Exception");
     }
 
     private static void startMediaRestoreNow(Context context) {
