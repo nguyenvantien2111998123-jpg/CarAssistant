@@ -89,9 +89,12 @@ public final class V10ControlReceiver
     private static void startPhoneVoiceAssistant(Context context, BroadcastReceiver.PendingResult pendingResult) {
         final String activityName = context.getPackageName() + "/.V10DashboardActivity";
         final String extraName = V10DashboardActivity.EXTRA_START_PHONE_VOICE;
+        final long launchRequestedAt = System.currentTimeMillis();
         context.getSharedPreferences("phone_voice_autoplay", Context.MODE_PRIVATE).edit()
                 .putString("assistant_state", "LAUNCH_REQUESTED")
-                .putLong("assistant_state_at", System.currentTimeMillis()).apply();
+                .putLong("assistant_state_at", launchRequestedAt)
+                .putLong("assistant_launch_requested_at", launchRequestedAt)
+                .remove("assistant_listening_at").apply();
         RootShellSession.EXEC.execute(() -> {
             RootShellSession shell = new RootShellSession();
             boolean launched = false;
@@ -121,8 +124,11 @@ public final class V10ControlReceiver
                 long deadline = android.os.SystemClock.elapsedRealtime() + 10000L;
                 String assistantState = "STARTING";
                 while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                    assistantState = context.getSharedPreferences("phone_voice_autoplay", Context.MODE_PRIVATE)
-                            .getString("assistant_state", "STARTING");
+                    android.content.SharedPreferences voiceState =
+                            context.getSharedPreferences("phone_voice_autoplay", Context.MODE_PRIVATE);
+                    long listeningAt = voiceState.getLong("assistant_listening_at", 0L);
+                    assistantState = listeningAt >= launchRequestedAt ? "LISTENING"
+                            : voiceState.getString("assistant_state", "STARTING");
                     if ("LISTENING".equals(assistantState)
                             || "WAITING_PERMISSION".equals(assistantState)
                             || "MIC_PERMISSION_DENIED".equals(assistantState)
