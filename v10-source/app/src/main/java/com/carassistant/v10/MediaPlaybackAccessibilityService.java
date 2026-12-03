@@ -53,6 +53,18 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
         Log.i(TAG, "MEDIA_ACCESSIBILITY_STOPPED owner=HOME_HANDOFF; retries cancelled");
     }
 
+    /** Start polling immediately after a phone-side voice command launches its media app. */
+    static void requestPhoneVoiceAutomation() {
+        MediaPlaybackAccessibilityService service = activeService;
+        if (service == null) {
+            Log.w(TAG, "PHONE_VOICE_AUTOMATION_PENDING; Accessibility service is not connected");
+            return;
+        }
+        service.automationHandler.removeCallbacks(service.searchRetry);
+        service.automationHandler.post(service.searchRetry);
+        Log.i(TAG, "PHONE_VOICE_AUTOMATION_STARTED");
+    }
+
     private boolean isHandoffOwned() {
         String owner = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getString("automation_owner", "IDLE");
@@ -126,7 +138,8 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
             }
             android.content.SharedPreferences voicePrefs =
                     getSharedPreferences(PHONE_VOICE_PREFS, MODE_PRIVATE);
-            boolean phoneVoiceRequest = "play".equals(voicePrefs.getString("phase", ""))
+            boolean phoneVoiceRequest = ("play".equals(voicePrefs.getString("phase", ""))
+                    || "search".equals(voicePrefs.getString("phase", "")))
                     && voicePrefs.getLong("started_at", 0L) > 0L
                     && System.currentTimeMillis() - voicePrefs.getLong("started_at", 0L) <= MAX_PENDING_MS;
             android.content.SharedPreferences prefs = phoneVoiceRequest ? voicePrefs
@@ -227,7 +240,7 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
         }
         try {
             if ("search".equals(phase)) {
-                if (isYouTubePackage(eventPackage)
+                if (!phoneVoiceMatches && isYouTubePackage(eventPackage)
                         && navigateYouTubeWatchHistory(root, prefs)) {
                     return;
                 }
@@ -664,8 +677,16 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
     private final Runnable searchRetry = new Runnable() {
         @Override public void run() {
             if (isHandoffOwned()) return;
-            android.content.SharedPreferences prefs =
-                    getSharedPreferences(PREFS, MODE_PRIVATE);
+            android.content.SharedPreferences phoneVoicePrefs =
+                    getSharedPreferences(PHONE_VOICE_PREFS, MODE_PRIVATE);
+            String phoneVoicePhase = phoneVoicePrefs.getString("phase", "");
+            long phoneVoiceStarted = phoneVoicePrefs.getLong("started_at", 0L);
+            boolean phoneVoiceRequest = ("search".equals(phoneVoicePhase)
+                    || "play".equals(phoneVoicePhase))
+                    && phoneVoiceStarted > 0L
+                    && System.currentTimeMillis() - phoneVoiceStarted <= MAX_PENDING_MS;
+            android.content.SharedPreferences prefs = phoneVoiceRequest ? phoneVoicePrefs
+                    : getSharedPreferences(PREFS, MODE_PRIVATE);
             String targetPackage = prefs.getString("target_package", "");
             String query = prefs.getString("query", "");
             String phase = prefs.getString("phase", "");
@@ -704,7 +725,7 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
             AccessibilityNodeInfo root = findRootForPackage(targetPackage, targetDisplayId);
             if (root != null) {
                 try {
-                    if (isYouTubePackage(targetPackage)
+                    if (!phoneVoiceRequest && isYouTubePackage(targetPackage)
                             && navigateYouTubeWatchHistory(root, prefs)) {
                         automationHandler.postDelayed(this, 700L);
                         return;
