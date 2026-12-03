@@ -131,16 +131,22 @@ public final class MediaAutoRestoreService extends Service {
             final boolean sent = homeSent;
             handler.post(() -> {
                 Log.i(TAG, "WYN_HOME_RESULT sent=" + sent
-                        + "; starting media checkpoint restore immediately");
-                beginMediaRecoveryAfterWyn();
+                        + "; waiting " + WYN_POST_HOME_DELAY_MS + "ms before media checkpoint restore");
+                handler.postDelayed(() -> beginMediaRecoveryAfterWyn(), WYN_POST_HOME_DELAY_MS);
             });
         });
     };
 
     private static final long WYN_WAIT_MS = 30000L;
+    private static final long WYN_POST_HOME_DELAY_MS = 1000L;
+
+    // Hard gate: media restore must not launch apps or send Home while WYN owns the phone display.
+    private boolean wynPhaseComplete;
 
     private void beginMediaRecoveryAfterWyn() {
         if (mediaRecoveryFinished || restoreStartedAt != 0L) return;
+        wynPhaseComplete = true;
+        Log.i(TAG, "WYN_PHASE_COMPLETE; media restore is now unlocked");
         getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
                 .putString("automation_owner", "MEDIA_RESTORE")
                 .putString("phase", "waiting_for_phone_app")
@@ -156,6 +162,10 @@ public final class MediaAutoRestoreService extends Service {
 
     private final Runnable restoreAttempt = new Runnable() {
         @Override public void run() {
+            if (!wynPhaseComplete) {
+                Log.d(TAG, "MEDIA_RESTORE_BLOCKED; WYN 30-second foreground phase has not completed");
+                return;
+            }
             if (completed || !connectionStabilized) return;
             if (TextUtils.isEmpty(expectedPackage)) {
                 finishMediaRecovery("no_real_media_checkpoint");
@@ -490,6 +500,7 @@ public final class MediaAutoRestoreService extends Service {
         completed = false;
         connectionStabilized = false;
         mediaRecoveryFinished = false;
+        wynPhaseComplete = false;
         wynHomeScheduled = false;
         finishHomeInFlight = false;
         handler.removeCallbacks(wynHomeAfter30Seconds);
