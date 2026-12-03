@@ -89,6 +89,9 @@ public final class V10ControlReceiver
     private static void startPhoneVoiceAssistant(Context context, BroadcastReceiver.PendingResult pendingResult) {
         final String activityName = context.getPackageName() + "/.V10DashboardActivity";
         final String extraName = V10DashboardActivity.EXTRA_START_PHONE_VOICE;
+        context.getSharedPreferences("phone_voice_autoplay", Context.MODE_PRIVATE).edit()
+                .putString("assistant_state", "LAUNCH_REQUESTED")
+                .putLong("assistant_state_at", System.currentTimeMillis()).apply();
         RootShellSession.EXEC.execute(() -> {
             RootShellSession shell = new RootShellSession();
             boolean launched = false;
@@ -112,6 +115,25 @@ public final class V10ControlReceiver
                             + "; output=" + output);
                 } catch (RuntimeException fallbackError) {
                     Log.w("CarAssistantSteering", "Phone voice launch fallback failed", fallbackError);
+                }
+            }
+            if (launched) {
+                long deadline = android.os.SystemClock.elapsedRealtime() + 10000L;
+                String assistantState = "STARTING";
+                while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                    assistantState = context.getSharedPreferences("phone_voice_autoplay", Context.MODE_PRIVATE)
+                            .getString("assistant_state", "STARTING");
+                    if ("LISTENING".equals(assistantState)
+                            || "WAITING_PERMISSION".equals(assistantState)
+                            || "MIC_PERMISSION_DENIED".equals(assistantState)
+                            || "NEEDS_ATTENTION".equals(assistantState)) break;
+                    android.os.SystemClock.sleep(250L);
+                }
+                if ("LISTENING".equals(assistantState)) {
+                    Log.i("CarAssistantSteering", "PHONE_VOICE_ASSISTANT_READY; SpeechRecognizer is listening");
+                } else {
+                    Log.w("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_OPENED_BUT_LISTENING_NOT_CONFIRMED; state="
+                            + assistantState + "; check microphone permission or speech service");
                 }
             }
             if (!launched) {
