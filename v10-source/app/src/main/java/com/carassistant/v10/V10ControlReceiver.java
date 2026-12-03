@@ -91,25 +91,43 @@ public final class V10ControlReceiver
         final String extraName = V10DashboardActivity.EXTRA_START_PHONE_VOICE;
         RootShellSession.EXEC.execute(() -> {
             RootShellSession shell = new RootShellSession();
+            boolean launched = false;
             try {
-                shell.run(6, "am start -n " + activityName
+                String output = shell.run(10, "am start -W --user 0 --display 0 -n " + activityName
                         + " --ez " + extraName + " true -f 0x10000000");
-                Log.i("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_LAUNCH_REQUESTED");
+                launched = output != null && output.contains("Status: ok")
+                        && !output.contains("Error:") && !output.contains("Exception");
+                Log.i("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_LAUNCH_RESULT=" + launched
+                        + "; output=" + output);
             } catch (RuntimeException rootError) {
-                Log.w("CarAssistantSteering", "Root launch failed; trying app context", rootError);
+                Log.w("CarAssistantSteering", "Phone voice launch with display targeting failed", rootError);
+            }
+            if (!launched) {
+                try {
+                    String output = shell.run(10, "am start -W --user 0 -n " + activityName
+                            + " --ez " + extraName + " true -f 0x10000000");
+                    launched = output != null && output.contains("Status: ok")
+                            && !output.contains("Error:") && !output.contains("Exception");
+                    Log.i("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_FALLBACK_RESULT=" + launched
+                            + "; output=" + output);
+                } catch (RuntimeException fallbackError) {
+                    Log.w("CarAssistantSteering", "Phone voice launch fallback failed", fallbackError);
+                }
+            }
+            if (!launched) {
                 try {
                     Intent fallback = new Intent(context, V10DashboardActivity.class)
                             .putExtra(extraName, true)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                                     | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                     context.startActivity(fallback);
+                    Log.i("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_APP_CONTEXT_FALLBACK_SENT");
                 } catch (RuntimeException launchError) {
                     Log.e("CarAssistantSteering", "PHONE_VOICE_ACTIVITY_LAUNCH_FAILED", launchError);
                 }
-            } finally {
-                shell.destroy();
-                if (pendingResult != null) pendingResult.finish();
             }
+            shell.destroy();
+            if (pendingResult != null) pendingResult.finish();
         });
     }
 
