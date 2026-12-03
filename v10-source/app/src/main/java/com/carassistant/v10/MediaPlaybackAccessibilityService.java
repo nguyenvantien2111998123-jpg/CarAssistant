@@ -776,7 +776,17 @@ public class MediaPlaybackAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         activeService = this;
         automationHandler.removeCallbacks(searchRetry);
-        if (!isHandoffOwned()) automationHandler.post(searchRetry);
+        android.content.SharedPreferences phoneVoicePrefs =
+                getSharedPreferences(PHONE_VOICE_PREFS, MODE_PRIVATE);
+        String phoneVoicePhase = phoneVoicePrefs.getString("phase", "");
+        long phoneVoiceStarted = phoneVoicePrefs.getLong("started_at", 0L);
+        boolean phoneVoicePending = ("search".equals(phoneVoicePhase)
+                || "play".equals(phoneVoicePhase))
+                && phoneVoiceStarted > 0L
+                && System.currentTimeMillis() - phoneVoiceStarted <= MAX_PENDING_MS;
+        if (!isHandoffOwned() || phoneVoicePending) {
+            automationHandler.post(searchRetry);
+        }
     }
 
     @Override public void onInterrupt() {
