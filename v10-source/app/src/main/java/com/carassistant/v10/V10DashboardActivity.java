@@ -118,12 +118,17 @@ public final class V10DashboardActivity extends Activity {
         voiceAssistantController = new VoiceAssistantController(
                 this,
                 (listening, status, transcript, showTranscript) -> {
-                    getSharedPreferences("phone_voice_autoplay", MODE_PRIVATE).edit()
-                            .putString("assistant_state", listening
-                                    ? ("Đang nghe…".equals(status) ? "LISTENING" : "STARTING")
-                                    : (status != null && (status.contains("quyền") || status.contains("Không"))
-                                            ? "NEEDS_ATTENTION" : "STOPPED"))
-                            .putLong("assistant_state_at", System.currentTimeMillis()).apply();
+                    android.content.SharedPreferences.Editor assistantState =
+                            getSharedPreferences("phone_voice_autoplay", MODE_PRIVATE).edit()
+                                    .putString("assistant_state", listening
+                                            ? ("Đang nghe…".equals(status) ? "LISTENING" : "STARTING")
+                                            : (status != null && (status.contains("quyền") || status.contains("Không"))
+                                                    ? "NEEDS_ATTENTION" : "STOPPED"))
+                                    .putLong("assistant_state_at", System.currentTimeMillis());
+                    if (listening && "Đang nghe…".equals(status)) {
+                        assistantState.putLong("assistant_listening_at", System.currentTimeMillis());
+                    }
+                    assistantState.apply();
                     if (voiceStatusView != null) voiceStatusView.setText(status);
                     if (voiceTranscriptView != null) {
                         voiceTranscriptView.setText(transcript == null ? "" : transcript);
