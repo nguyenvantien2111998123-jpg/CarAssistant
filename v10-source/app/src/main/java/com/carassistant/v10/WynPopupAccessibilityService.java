@@ -14,7 +14,7 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
     private static final String WYN_PACKAGE = "com.wynauto.wyn";
     private static final long POLL_INTERVAL_MS = 750L;
     private static final int REQUIRED_STABLE_READS = 3;
-    private static final int REQUIRED_MARKERS = 2;
+    private static final int REQUIRED_MARKERS = 3;
     private static final int MAX_NODE_VISITS = 600;
     private static final int MAX_NODE_DEPTH = 14;
 
