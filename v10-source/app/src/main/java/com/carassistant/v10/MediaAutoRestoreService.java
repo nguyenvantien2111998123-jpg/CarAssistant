@@ -56,7 +56,6 @@ public final class MediaAutoRestoreService extends Service {
     private boolean completed;
     private boolean connectionStabilized;
     private boolean mediaRecoveryFinished;
-    private boolean wynHomeScheduled;
     private boolean finishHomeInFlight;
 
     private final Runnable restoreDeadline = () -> {
@@ -75,8 +74,6 @@ public final class MediaAutoRestoreService extends Service {
                 handler.removeCallbacks(restoreAttempt);
                 handler.removeCallbacks(connectionStabilizer);
                 handler.removeCallbacks(restoreDeadline);
-                handler.removeCallbacks(wynHomeAfter30Seconds);
-                wynHomeScheduled = false;
                 V10PaneWarmupHost.releaseIfHeadless(MediaAutoRestoreService.this);
                 stopForeground(true);
                 stopSelf();
@@ -102,36 +99,6 @@ public final class MediaAutoRestoreService extends Service {
             beginMediaRecoveryBeforeWyn();
         }
     };
-
-    private final Runnable wynHomeAfter30Seconds = () -> {
-        wynHomeScheduled = false;
-        if (!connectionStabilized) return;
-        Log.i(TAG, "WYN_30S_ELAPSED; sending Home after media restore has already finished");
-        RootShellSession.EXEC.execute(() -> {
-            boolean homeSent = false;
-            try {
-                launchShell.run(5, "input keyevent 3");
-                homeSent = true;
-            } catch (RuntimeException error) {
-                Log.w(TAG, "WYN Home keyevent failed; trying Android HOME intent", error);
-                try {
-                    launchShell.run(5,
-                            "am start -a android.intent.action.MAIN -c android.intent.category.HOME");
-                    homeSent = true;
-                } catch (RuntimeException fallbackError) {
-                    Log.e(TAG, "WYN Home fallback also failed", fallbackError);
-                }
-            }
-            final boolean sent = homeSent;
-            handler.post(() -> {
-                Log.i(TAG, "WYN_HOME_RESULT sent=" + sent
-                        + "; WYN phase complete after media-first startup");
-            });
-        });
-    };
-
-    private static final long WYN_WAIT_MS = 30000L;
-    private static final long WYN_POST_HOME_DELAY_MS = 1000L;
 
     // Media restore is intentionally unlocked immediately after AA connection stabilizes.
     private boolean mediaPhaseUnlocked;
@@ -292,7 +259,6 @@ public final class MediaAutoRestoreService extends Service {
         completed = true;
         handler.removeCallbacks(restoreAttempt);
         handler.removeCallbacks(restoreDeadline);
-        handler.removeCallbacks(wynHomeAfter30Seconds);
         markAccessibilityRestoreComplete(reason);
         updateForegroundStatus("Đưa ứng dụng media về nền");
 
@@ -323,7 +289,7 @@ public final class MediaAutoRestoreService extends Service {
         });
     }
 
-    /** Launch WYN after AA media-projection readiness has been published to V10CarActivity. */
+    /** Launch WYN only after media Home and projection readiness have completed. */
     private void launchWynAfterProjectionReady(String reason) {
         RootShellSession.EXEC.execute(() -> {
             boolean aaStillConnected = getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
@@ -335,21 +301,12 @@ public final class MediaAutoRestoreService extends Service {
                 Log.i(TAG, "WYN launch skipped; aaConnected=" + aaStillConnected
                         + "; wynEnabled=" + wynEnabled);
             }
-            final boolean launchConfirmed = launched;
-            handler.post(() -> {
-                if (launchConfirmed && getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
-                        .getBoolean("aa_connected", false)) {
-                    getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
-                            .putString("automation_owner", "WYN_ACTIVE").commit();
-                    wynHomeScheduled = true;
-                    handler.removeCallbacks(wynHomeAfter30Seconds);
-                    handler.postDelayed(wynHomeAfter30Seconds, WYN_WAIT_MS);
-                    Log.i(TAG, "WYN_LAUNCH_ACCEPTED; starting exact 30000ms Home timer; reason="
-                            + reason);
-                } else if (!launchConfirmed) {
-                    Log.w(TAG, "WYN_NOT_LAUNCHED_AFTER_MEDIA; no 30-second timer will be started");
-                }
-            });
+            if (launched) {
+                Log.i(TAG, "WYN_LAUNCH_ACCEPTED; waiting for dashboard Accessibility markers; reason="
+                        + reason);
+            } else {
+                Log.w(TAG, "WYN_NOT_LAUNCHED_AFTER_MEDIA");
+            }
         });
     }
 
@@ -359,7 +316,7 @@ public final class MediaAutoRestoreService extends Service {
                 .putString("automation_owner", "WYN_LOADING").commit();
         getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
                 .putBoolean("background_after_load", false)
-                .putBoolean("waiting_for_home_screen", false)
+                .putBoolean("waiting_for_home_screen", true)
                 .remove("launch_requested_elapsed")
                 .remove("launch_accepted_elapsed")
                 .remove("home_deadline_elapsed")
@@ -395,10 +352,10 @@ public final class MediaAutoRestoreService extends Service {
         }
 
         getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
-                .putString("automation_owner", launched ? "WYN_ACTIVE" : "WYN_LAUNCH_FAILED")
+                .putString("automation_owner", launched ? "WYN_LOADING" : "WYN_LAUNCH_FAILED")
                 .commit();
         if (launched) {
-            Log.i(TAG, "WYN_LAUNCH_CONFIRMED_IN_MEDIA_SHELL");
+            Log.i(TAG, "WYN_LAUNCH_COMMAND_ACCEPTED; Accessibility dashboard detection pending");
         }
         return launched;
     }
@@ -555,15 +512,8 @@ public final class MediaAutoRestoreService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_RESTORE : intent.getAction();
         if (ACTION_WYN_LAUNCH_ACCEPTED.equals(action)) {
-            if (!connectionStabilized || wynHomeScheduled) {
-                Log.w(TAG, "Ignoring WYN launch acknowledgement; flow is not ready or timer exists");
-                return START_STICKY;
-            }
-            getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
-                    .putString("automation_owner", "WYN_ACTIVE").commit();
-            wynHomeScheduled = true;
-            Log.i(TAG, "WYN_LAUNCH_ACCEPTED; starting exact 30000ms Home timer");
-            handler.postDelayed(wynHomeAfter30Seconds, WYN_WAIT_MS);
+            // Legacy acknowledgement is not proof that WYN's dashboard is ready.
+            Log.i(TAG, "Ignoring legacy WYN launch acknowledgement; Accessibility owns readiness");
             return START_STICKY;
         }
         if (ACTION_BEGIN_AFTER_WYN.equals(action)) {
@@ -581,8 +531,6 @@ public final class MediaAutoRestoreService extends Service {
             handler.removeCallbacks(disconnectMonitor);
             handler.removeCallbacks(connectionStabilizer);
             handler.removeCallbacks(restoreDeadline);
-            handler.removeCallbacks(wynHomeAfter30Seconds);
-            wynHomeScheduled = false;
             V10PaneWarmupHost.releaseIfHeadless(this);
             stopForeground(true);
             stopSelf(startId);
@@ -596,9 +544,7 @@ public final class MediaAutoRestoreService extends Service {
         connectionStabilized = false;
         mediaRecoveryFinished = false;
         mediaPhaseUnlocked = false;
-        wynHomeScheduled = false;
         finishHomeInFlight = false;
-        handler.removeCallbacks(wynHomeAfter30Seconds);
         boolean paneWarm = V10PaneWarmupHost.start(this);
         Log.i(TAG, "Visible media pane prewarm at AA connect=" + paneWarm);
         getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
@@ -663,7 +609,6 @@ public final class MediaAutoRestoreService extends Service {
         handler.removeCallbacks(disconnectMonitor);
         handler.removeCallbacks(connectionStabilizer);
         handler.removeCallbacks(restoreDeadline);
-        handler.removeCallbacks(wynHomeAfter30Seconds);
         launchShell.destroy();
         if (instance == this) instance = null;
         super.onDestroy();
