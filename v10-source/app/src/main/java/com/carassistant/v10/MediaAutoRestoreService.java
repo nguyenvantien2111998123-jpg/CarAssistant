@@ -356,6 +356,12 @@ public final class MediaAutoRestoreService extends Service {
                 .commit();
         if (launched) {
             Log.i(TAG, "WYN_LAUNCH_COMMAND_ACCEPTED; Accessibility dashboard detection pending");
+        } else {
+            getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
+                    .putBoolean("waiting_for_home_screen", false)
+                    .putBoolean("background_after_load", false)
+                    .commit();
+            Log.w(TAG, "WYN launch failed; cleared pending dashboard wait state");
         }
         return launched;
     }
