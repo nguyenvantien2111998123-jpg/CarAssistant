@@ -316,28 +316,40 @@ public final class MediaAutoRestoreService extends Service {
             }
 
             long homeCompletedAt = SystemClock.elapsedRealtime();
-            boolean wynLaunched = false;
+            Log.i(TAG, "MEDIA_HOME_COMPLETED; homeCommandMs="
+                    + (homeCompletedAt - homeStartedAt) + "; homeSent=" + homeSent);
+            final boolean sent = homeSent;
+            handler.post(() -> completeMediaRecoveryAfterHome(reason, sent));
+        });
+    }
+
+    /** Launch WYN after AA media-projection readiness has been published to V10CarActivity. */
+    private void launchWynAfterProjectionReady(String reason) {
+        RootShellSession.EXEC.execute(() -> {
             boolean aaStillConnected = getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
                     .getBoolean("aa_connected", false);
             boolean wynEnabled = getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
                     .getBoolean("enabled", true);
-            if (aaStillConnected && wynEnabled) {
-                // Run WYN immediately in this same single-threaded shell task.
-                // This avoids posting a broadcast and queuing a second shell task
-                // behind unrelated root commands after media has already returned Home.
-                wynLaunched = launchWynInCurrentShell();
-            } else {
+            boolean launched = aaStillConnected && wynEnabled && launchWynInCurrentShell();
+            if (!aaStillConnected || !wynEnabled) {
                 Log.i(TAG, "WYN launch skipped; aaConnected=" + aaStillConnected
                         + "; wynEnabled=" + wynEnabled);
             }
-
-            Log.i(TAG, "MEDIA_HOME_TO_WYN elapsedMs="
-                    + (SystemClock.elapsedRealtime() - homeCompletedAt)
-                    + "; homeCommandMs=" + (homeCompletedAt - homeStartedAt)
-                    + "; homeSent=" + homeSent + "; wynLaunched=" + wynLaunched);
-            final boolean sent = homeSent;
-            final boolean launched = wynLaunched;
-            handler.post(() -> completeMediaRecoveryAfterHome(reason, sent, launched));
+            final boolean launchConfirmed = launched;
+            handler.post(() -> {
+                if (launchConfirmed && getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
+                        .getBoolean("aa_connected", false)) {
+                    getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                            .putString("automation_owner", "WYN_ACTIVE").commit();
+                    wynHomeScheduled = true;
+                    handler.removeCallbacks(wynHomeAfter30Seconds);
+                    handler.postDelayed(wynHomeAfter30Seconds, WYN_WAIT_MS);
+                    Log.i(TAG, "WYN_LAUNCH_ACCEPTED; starting exact 30000ms Home timer; reason="
+                            + reason);
+                } else if (!launchConfirmed) {
+                    Log.w(TAG, "WYN_NOT_LAUNCHED_AFTER_MEDIA; no 30-second timer will be started");
+                }
+            });
         });
     }
 
@@ -386,7 +398,7 @@ public final class MediaAutoRestoreService extends Service {
                 .putString("automation_owner", launched ? "WYN_ACTIVE" : "WYN_LAUNCH_FAILED")
                 .commit();
         if (launched) {
-            Log.i(TAG, "WYN_LAUNCH_CONFIRMED_IN_MEDIA_SHELL; timer will start on main handler");
+            Log.i(TAG, "WYN_LAUNCH_CONFIRMED_IN_MEDIA_SHELL");
         }
         return launched;
     }
@@ -398,8 +410,7 @@ public final class MediaAutoRestoreService extends Service {
                 && !output.contains("Error:") && !output.contains("Exception");
     }
 
-    private void completeMediaRecoveryAfterHome(String reason, boolean homeSent,
-                                                 boolean wynLaunched) {
+    private void completeMediaRecoveryAfterHome(String reason, boolean homeSent) {
         finishHomeInFlight = false;
         android.content.SharedPreferences.Editor projection =
                 getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
@@ -436,19 +447,14 @@ public final class MediaAutoRestoreService extends Service {
                 + "; finalHomeSent=" + homeSent
                 + "; source task remains in background");
 
-        // The WYN Activity was launched in the same RootShell task immediately
-        // after media Home. Start its 30-second timer only after launch confirmation.
-        if (wynLaunched && getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
+        // Preserve the established order: publish media projection readiness to
+        // the AA activity first, then launch WYN. This prevents the late projection
+        // callback from racing with WYN's popup capture/display initialization.
+        if (getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
                 .getBoolean("aa_connected", false)) {
             getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
-                    .putString("automation_owner", "WYN_ACTIVE")
-                    .commit();
-            wynHomeScheduled = true;
-            handler.removeCallbacks(wynHomeAfter30Seconds);
-            handler.postDelayed(wynHomeAfter30Seconds, WYN_WAIT_MS);
-            Log.i(TAG, "WYN_LAUNCH_ACCEPTED; starting exact 30000ms Home timer; reason=" + reason);
-        } else if (!wynLaunched) {
-            Log.w(TAG, "WYN_NOT_LAUNCHED_AFTER_MEDIA; no 30-second timer will be started");
+                    .putString("automation_owner", "WYN_START_PENDING").commit();
+            launchWynAfterProjectionReady(reason);
         }
     }
 
