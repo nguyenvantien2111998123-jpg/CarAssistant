@@ -42,8 +42,8 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
             boolean launched = false;
             String output = "";
             try {
-                output = shell.run(12,
-                        "am start -W --user 0 --display 0 "
+                output = shell.run(5,
+                        "am start --user 0 --display 0 "
                                 + "-n 'com.wynauto.wyn/com.wynauto.wyn.MainActivity'");
                 launched = isLaunchConfirmed(output);
                 Log.i(TAG, "WYN explicit launch result=" + launched + "; output=" + output);
@@ -53,8 +53,8 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
 
             if (!launched) {
                 try {
-                    output = shell.run(12,
-                            "am start -W --user 0 --display 0 "
+                    output = shell.run(5,
+                            "am start --user 0 --display 0 "
                                     + "-a android.intent.action.MAIN "
                                     + "-c android.intent.category.LAUNCHER "
                                     + "-p com.wynauto.wyn");
@@ -79,7 +79,9 @@ public final class WynAutoStartReceiver extends BroadcastReceiver {
     }
 
     private static boolean isLaunchConfirmed(String output) {
-        return output != null && output.contains("Status: ok")
+        return output != null
+                && (output.contains("Starting: Intent")
+                    || output.contains("Warning: Activity not started"))
                 && !output.contains("Error:") && !output.contains("Exception");
     }
 
