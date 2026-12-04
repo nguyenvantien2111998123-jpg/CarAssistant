@@ -98,21 +98,15 @@ public final class MediaAutoRestoreService extends Service {
                 return;
             }
             connectionStabilized = true;
-            Log.i(TAG, "AA connection stable; launching WYN before media restore");
-            getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
-                    .putString("automation_owner", "WYN_START_PENDING")
-                    .apply();
-            Intent startWyn = new Intent("com.carassistant.v10.ACTION_AUTO_BACKGROUND_WYN")
-                    .setComponent(new ComponentName(MediaAutoRestoreService.this,
-                            WynAutoStartReceiver.class));
-            sendBroadcast(startWyn);
+            Log.i(TAG, "AA connection stable; starting checkpoint media restore before WYN");
+            beginMediaRecoveryBeforeWyn();
         }
     };
 
     private final Runnable wynHomeAfter30Seconds = () -> {
         wynHomeScheduled = false;
-        if (!connectionStabilized || mediaRecoveryFinished) return;
-        Log.i(TAG, "WYN_30S_ELAPSED; sending Home before media checkpoint restore");
+        if (!connectionStabilized) return;
+        Log.i(TAG, "WYN_30S_ELAPSED; sending Home after media restore has already finished");
         RootShellSession.EXEC.execute(() -> {
             boolean homeSent = false;
             try {
@@ -131,8 +125,7 @@ public final class MediaAutoRestoreService extends Service {
             final boolean sent = homeSent;
             handler.post(() -> {
                 Log.i(TAG, "WYN_HOME_RESULT sent=" + sent
-                        + "; waiting " + WYN_POST_HOME_DELAY_MS + "ms before media checkpoint restore");
-                handler.postDelayed(() -> beginMediaRecoveryAfterWyn(), WYN_POST_HOME_DELAY_MS);
+                        + "; WYN phase complete after media-first startup");
             });
         });
     };
@@ -140,13 +133,13 @@ public final class MediaAutoRestoreService extends Service {
     private static final long WYN_WAIT_MS = 30000L;
     private static final long WYN_POST_HOME_DELAY_MS = 1000L;
 
-    // Hard gate: media restore must not launch apps or send Home while WYN owns the phone display.
-    private boolean wynPhaseComplete;
+    // Media restore is intentionally unlocked immediately after AA connection stabilizes.
+    private boolean mediaPhaseUnlocked;
 
-    private void beginMediaRecoveryAfterWyn() {
+    private void beginMediaRecoveryBeforeWyn() {
         if (mediaRecoveryFinished || restoreStartedAt != 0L) return;
-        wynPhaseComplete = true;
-        Log.i(TAG, "WYN_PHASE_COMPLETE; media restore is now unlocked");
+        mediaPhaseUnlocked = true;
+        Log.i(TAG, "MEDIA_PHASE_STARTED; WYN will launch only after media attempt and final Home");
         getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
                 .putString("automation_owner", "MEDIA_RESTORE")
                 .putString("phase", "waiting_for_phone_app")
@@ -162,8 +155,8 @@ public final class MediaAutoRestoreService extends Service {
 
     private final Runnable restoreAttempt = new Runnable() {
         @Override public void run() {
-            if (!wynPhaseComplete) {
-                Log.d(TAG, "MEDIA_RESTORE_BLOCKED; WYN 30-second foreground phase has not completed");
+            if (!mediaPhaseUnlocked) {
+                Log.d(TAG, "MEDIA_RESTORE_BLOCKED; AA media-first phase has not been unlocked");
                 return;
             }
             if (completed || !connectionStabilized) return;
@@ -361,6 +354,19 @@ public final class MediaAutoRestoreService extends Service {
                 + "; projectionReady=" + !TextUtils.isEmpty(expectedPackage)
                 + "; finalHomeSent=" + homeSent
                 + "; source task remains in background");
+
+        // WYN starts only after the media attempt is finished and its final Home
+        // has been sent, so it cannot interrupt source-app search or autoplay.
+        if (getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
+                .getBoolean("aa_connected", false)) {
+            getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                    .putString("automation_owner", "WYN_START_PENDING")
+                    .commit();
+            Intent startWyn = new Intent("com.carassistant.v10.ACTION_AUTO_BACKGROUND_WYN")
+                    .setComponent(new ComponentName(this, WynAutoStartReceiver.class));
+            sendBroadcast(startWyn);
+            Log.i(TAG, "WYN_START_REQUESTED_AFTER_MEDIA; reason=" + reason);
+        }
     }
 
     private void beginRestoreDeadline() {
@@ -460,7 +466,7 @@ public final class MediaAutoRestoreService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_RESTORE : intent.getAction();
         if (ACTION_WYN_LAUNCH_ACCEPTED.equals(action)) {
-            if (!connectionStabilized || mediaRecoveryFinished || wynHomeScheduled) {
+            if (!connectionStabilized || wynHomeScheduled) {
                 Log.w(TAG, "Ignoring WYN launch acknowledgement; flow is not ready or timer exists");
                 return START_STICKY;
             }
@@ -476,7 +482,7 @@ public final class MediaAutoRestoreService extends Service {
                 Log.w(TAG, "Media start requested before AA connection stabilized; ignoring");
                 return START_STICKY;
             }
-            beginMediaRecoveryAfterWyn();
+            beginMediaRecoveryBeforeWyn();
             return START_STICKY;
         }
         if (ACTION_AA_DISCONNECTED.equals(action)) {
@@ -500,7 +506,7 @@ public final class MediaAutoRestoreService extends Service {
         completed = false;
         connectionStabilized = false;
         mediaRecoveryFinished = false;
-        wynPhaseComplete = false;
+        mediaPhaseUnlocked = false;
         wynHomeScheduled = false;
         finishHomeInFlight = false;
         handler.removeCallbacks(wynHomeAfter30Seconds);
@@ -558,7 +564,7 @@ public final class MediaAutoRestoreService extends Service {
         handler.post(disconnectMonitor);
         handler.postDelayed(connectionStabilizer, INITIAL_SETTLE_MS);
         Log.i(TAG, "AA reconnect received; waiting 2.5 seconds of stable notification, then "
-                + "launch source app on phone display 0 with Accessibility recovery: source="
+                + "restore source media on phone display 0 before launching WYN: source="
                 + expectedPackage);
         return START_STICKY;
     }
