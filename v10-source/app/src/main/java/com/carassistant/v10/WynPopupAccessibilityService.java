@@ -1,5 +1,6 @@
 package com.carassistant.v10;
 
+import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -12,6 +13,7 @@ import java.util.Locale;
 public final class WynPopupAccessibilityService extends MediaPlaybackAccessibilityService {
     private static final String TAG = "CarAsistantWYN";
     private static final String WYN_PACKAGE = "com.wynauto.wyn";
+    private static final String PHONE_TEST_PREFS = "wyn_phone_test";
     private static final long POLL_INTERVAL_MS = 750L;
     private static final int REQUIRED_STABLE_READS = 3;
     private static final int REQUIRED_MARKERS = 3;
@@ -67,7 +69,58 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
         super.onServiceConnected();
         instance = this;
         Log.i(TAG, "WYN dashboard observer connected");
-        if (isWaitingForWynHome()) scheduleDashboardPoll(100L);
+        if (isWaitingForWynHome()) {
+            scheduleDashboardPoll(100L);
+        } else {
+            startPhoneOnlyTestIfNeeded();
+        }
+    }
+
+    /**
+     * Test-build-only path: enabling this Accessibility service on the phone
+     * launches WYN once, without waiting for or fabricating Android Auto state.
+     * It does not invoke MediaAutoRestoreService or modify media checkpoints.
+     */
+    private void startPhoneOnlyTestIfNeeded() {
+        boolean aaConnected = getSharedPreferences("carassistant_media_resume", MODE_PRIVATE)
+                .getBoolean("aa_connected", false);
+        android.content.SharedPreferences test =
+                getSharedPreferences(PHONE_TEST_PREFS, MODE_PRIVATE);
+        if (aaConnected || test.getBoolean("consumed", false)) return;
+
+        Intent launch = getPackageManager().getLaunchIntentForPackage(WYN_PACKAGE);
+        if (launch == null) {
+            Log.w(TAG, "PHONE_WYN_TEST: WYN package is not installed; test not consumed");
+            return;
+        }
+
+        test.edit().putBoolean("active", true).putBoolean("consumed", true).commit();
+        getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
+                .putBoolean("waiting_for_home_screen", true)
+                .putBoolean("background_after_load", false)
+                .remove("launch_requested_elapsed")
+                .remove("launch_accepted_elapsed")
+                .remove("home_deadline_elapsed")
+                .remove("home_at")
+                .commit();
+        getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                .putString("automation_owner", "WYN_LOADING").commit();
+
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(launch);
+            stableDashboardReads = 0;
+            homeActionRequested = false;
+            Log.i(TAG, "PHONE_WYN_TEST_STARTED; no AA connection or media restore required");
+            scheduleDashboardPoll(500L);
+        } catch (RuntimeException error) {
+            test.edit().putBoolean("active", false).putBoolean("consumed", false).commit();
+            getSharedPreferences("wyn_auto_start", MODE_PRIVATE).edit()
+                    .putBoolean("waiting_for_home_screen", false).commit();
+            getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
+                    .putString("automation_owner", "IDLE").commit();
+            Log.e(TAG, "PHONE_WYN_TEST launch failed; test may be retried", error);
+        }
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
@@ -84,8 +137,11 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
     }
 
     private boolean isWaitingForWynHome() {
-        return getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
-                .getBoolean("enabled", true)
+        boolean phoneTestActive = getSharedPreferences(PHONE_TEST_PREFS, MODE_PRIVATE)
+                .getBoolean("active", false);
+        boolean normalAutomationEnabled = getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
+                .getBoolean("enabled", true);
+        return (phoneTestActive || normalAutomationEnabled)
                 && getSharedPreferences("wyn_auto_start", MODE_PRIVATE)
                 .getBoolean("waiting_for_home_screen", false)
                 && "WYN_LOADING".equals(getSharedPreferences("media_autoplay", MODE_PRIVATE)
@@ -161,6 +217,8 @@ public final class WynPopupAccessibilityService extends MediaPlaybackAccessibili
                     .putLong("main_screen_confirmed_at", now)
                     .putLong("backgrounded_at", now)
                     .commit();
+            getSharedPreferences(PHONE_TEST_PREFS, MODE_PRIVATE)
+                    .edit().putBoolean("active", false).commit();
             getSharedPreferences("media_autoplay", MODE_PRIVATE).edit()
                     .putString("automation_owner", "WYN_BACKGROUND").commit();
             Log.i(TAG, "WYN_HOME_SENT after dashboard confirmation; method=" + method
