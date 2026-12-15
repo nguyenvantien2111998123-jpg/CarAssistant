@@ -33,3 +33,6 @@ First phone-side validation target: Xiaomi HyperOS. Honda BR-V is the first rece
 
 ## CI note
 The build workflow uses the Android SDK preinstalled on the GitHub-hosted runner and installs only the required SDK platform/build-tools packages. This avoids the obsolete `tools` package lookup from the previous SDK setup action.
+
+
+Stage 1 compile fix: explicitly enable generated BuildConfig in the Android application module.
