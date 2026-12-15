@@ -139,11 +139,11 @@ public final class MainActivity extends Activity {
         }
         selectedAccessory = accessories[0];
         boolean granted = usbManager.hasPermission(selectedAccessory);
-        usbStatus.setText("USB accessory detected\\nManufacturer: " + selectedAccessory.getManufacturer()
-                + "\\nModel: " + selectedAccessory.getModel()
-                + "\\nVersion: " + selectedAccessory.getVersion()
-                + "\\nApp permission: " + (granted ? "GRANTED" : "NOT GRANTED")
-                + "\\nUSB stream: CLOSED (safe probe)");
+        usbStatus.setText("USB accessory detected\nManufacturer: " + selectedAccessory.getManufacturer()
+                + "\nModel: " + selectedAccessory.getModel()
+                + "\nVersion: " + selectedAccessory.getVersion()
+                + "\nApp permission: " + (granted ? "GRANTED" : "NOT GRANTED")
+                + "\nUSB stream: CLOSED (safe probe)");
     }
 
     private void requestUsbPermission() {
