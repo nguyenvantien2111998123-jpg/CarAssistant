@@ -28,7 +28,7 @@ The current Stage 2.3 USB diagnostics are a temporary validation screen, not the
 
 ## AARE reuse and licensing gate
 
-AARE (prototux/AARE) is GPL-3.0. Its AAP module is Kotlin/JVM and uses protobuf/coroutines; its USB and projection implementations are Android-side modules. Before copying, forking, linking or adapting AARE implementation code, confirm that CarAsistant can be distributed under GPL-3.0-or-later and preserve all copyright, license and NOTICE files. If that licensing decision is not made, use AARE as a behavioral/architecture reference and keep independently authored implementation code separate. Do not silently import GPL code into a differently licensed product.
+AARE (prototux/AARE) is GPL-3.0. Its AAP module is Kotlin/JVM and uses protobuf/coroutines; its USB and projection implementations are Android-side modules. The project owner approved GPL-3.0-or-later integration on 2026-12-15. The upstream AARE repository is pinned as a Git submodule; the pure-JVM `:aap` module is built into Standalone, and the USB transport adapter is derived from AARE with its provenance recorded. Preserve all copyright, license and NOTICE files. CarAsistant Standalone is distributed under GPL-3.0-or-later. Do not silently import GPL code into a differently licensed product.
 
 Do not extract, embed, redistribute or bypass Google/OEM private credentials. Support a user-approved certificate/key only when the user is legally entitled to use it. Offer the receiver's certificate fingerprint and explicit trust/change prompts. A factory receiver may reject a self-signed client certificate; that is a compatibility gate, not something to bypass.
 
