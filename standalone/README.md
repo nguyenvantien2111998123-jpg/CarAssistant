@@ -52,3 +52,7 @@ AAP integration gate: AARE is GPL-3.0. Its code is being reviewed as a protocol/
 - The app deliberately does **not** call `openAccessory()`, create streams, claim the accessory, or start AAP. Permission is temporary and applies only until that accessory disconnects.
 - This is a permission/lifecycle validation step, not proof of AAP framing, TLS, certificate acceptance, or projection compatibility.
 - Test with Android Auto stopped/disconnected first where practical. If the phone is actively projecting Android Auto, do not request permission during normal driving; this test does not need to interrupt an active session.
+
+
+### Stage 2.1.1 UI correction
+The USB accessory status now uses actual newline characters for readable multi-line output. No USB transport behavior changed.
