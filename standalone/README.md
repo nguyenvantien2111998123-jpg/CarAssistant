@@ -42,3 +42,13 @@ Stage 1 compile fix: explicitly enable generated BuildConfig in the Android appl
 The current Stage 2 probe only calls Android's public `UsbManager.getAccessoryList()` after the user taps **Check USB accessory**. It displays accessory manufacturer/model/version when Android exposes one. It does not open the accessory, claim USB ownership, register an attach intent filter, start AAP, or interfere with Android Auto. A result of "none exposed" is inconclusive and must not be treated as a failed cable or head unit.
 
 AAP integration gate: AARE is GPL-3.0. Its code is being reviewed as a protocol/compatibility reference only; no AARE source or binary is bundled in this project at this stage. Any direct code integration requires an explicit licensing decision and full compliance review. No private Google/OEM keys will be extracted, embedded, or redistributed.
+
+
+## Stage 2.1 — USB permission probe (no transport open)
+- The app enumerates the currently exposed `UsbAccessory` using `UsbManager.getAccessoryList()`.
+- It checks this app's permission with `UsbManager.hasPermission(accessory)`.
+- Only after the user explicitly taps **Request USB access permission** does it call `UsbManager.requestPermission()`; Android presents its permission decision when needed.
+- The result is received by a package-scoped, dynamically registered, non-exported receiver. On Android 12+ the result PendingIntent is mutable because Android adds the accessory and permission-result extras.
+- The app deliberately does **not** call `openAccessory()`, create streams, claim the accessory, or start AAP. Permission is temporary and applies only until that accessory disconnects.
+- This is a permission/lifecycle validation step, not proof of AAP framing, TLS, certificate acceptance, or projection compatibility.
+- Test with Android Auto stopped/disconnected first where practical. If the phone is actively projecting Android Auto, do not request permission during normal driving; this test does not need to interrupt an active session.
