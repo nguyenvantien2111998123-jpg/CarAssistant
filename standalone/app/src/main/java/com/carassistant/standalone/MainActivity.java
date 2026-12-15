@@ -10,7 +10,14 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.hardware.usb.UsbAccessory;
+import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
+import android.net.Uri;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.HashMap;
+import java.util.Map;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -35,20 +42,34 @@ public final class MainActivity extends Activity {
     private TextView usbStatus;
     private TextView usbEvents;
     private boolean usbReceiverRegistered;
-    private String lastUsbEvent = "No USB attach/detach event observed in this app session.";
+    private boolean diagnosticsRunning;
+    private final Handler usbHandler = new Handler(Looper.getMainLooper());
+    private static final long USB_POLL_MS = 2000L;
+    private static final String PREFS = "usb_diagnostics";
+    private static final String LOG_KEY = "events";
+    private static final int MAX_LOG_CHARS = 24000;
+    private String lastUsbEvent = "No USB event observed yet.";
+    private String lastSnapshot = "";
+    private final Runnable usbPoll = new Runnable() {
+        @Override public void run() {
+            if (!diagnosticsRunning) return;
+            sampleUsbState("POLL");
+            usbHandler.postDelayed(this, USB_POLL_MS);
+        }
+    };
 
     private final BroadcastReceiver usbPermissionReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
             if (UsbManager.ACTION_USB_ACCESSORY_ATTACHED.equals(action)) {
                 selectedAccessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
-                recordUsbEvent("ACCESSORY ATTACHED broadcast received");
+                recordUsbEvent("BROADCAST ACCESSORY_ATTACHED");
                 refreshUsbAccessoryStatus();
                 return;
             }
             if (UsbManager.ACTION_USB_ACCESSORY_DETACHED.equals(action)) {
                 selectedAccessory = null;
-                recordUsbEvent("ACCESSORY DETACHED broadcast received");
+                recordUsbEvent("BROADCAST ACCESSORY_DETACHED");
                 if (usbStatus != null) usbStatus.setText("USB accessory detached. No stream was opened.");
                 return;
             }
@@ -56,7 +77,7 @@ public final class MainActivity extends Activity {
             boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
             UsbAccessory accessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
             if (accessory != null) selectedAccessory = accessory;
-            recordUsbEvent(granted ? "USB permission granted" : "USB permission denied");
+            recordUsbEvent(granted ? "BROADCAST PERMISSION_GRANTED" : "BROADCAST PERMISSION_DENIED");
             if (usbStatus != null) {
                 usbStatus.setText(granted
                         ? "USB permission: GRANTED for this connection. Transport is still closed; AAP is not started."
@@ -108,6 +129,11 @@ public final class MainActivity extends Activity {
         usbPermission.setAllCaps(false);
         usbPermission.setOnClickListener(v -> requestUsbPermission());
         root.addView(usbPermission);
+        Button exportUsbLog = new Button(this);
+        exportUsbLog.setText("Export USB diagnostic log");
+        exportUsbLog.setAllCaps(false);
+        exportUsbLog.setOnClickListener(v -> exportUsbLog());
+        root.addView(exportUsbLog);
         usbStatus.setText("USB accessory: not checked. Detection and permission are separate; this app never opens the USB stream in this stage.");
         root.addView(section("Media engine", "Not initialized · no media session is intercepted"));
         root.addView(section("Voice assistant", "Not initialized · microphone permission is not requested"));
@@ -143,7 +169,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        refreshUsbAccessoryStatus();
+        diagnosticsRunning = true;
+        sampleUsbState("RESUME");
+        usbHandler.removeCallbacks(usbPoll);
+        usbHandler.postDelayed(usbPoll, USB_POLL_MS);
+    }
+
+    @Override protected void onPause() {
+        diagnosticsRunning = false;
+        usbHandler.removeCallbacks(usbPoll);
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -155,30 +190,89 @@ public final class MainActivity extends Activity {
     }
 
     private void recordUsbEvent(String event) {
-        lastUsbEvent = "Last USB event: " + new SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                .format(new Date()) + " — " + event;
+        String line = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+                .format(new Date()) + " | " + event;
+        lastUsbEvent = "Last USB event: " + line;
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String old = prefs.getString(LOG_KEY, "");
+        String combined = old.isEmpty() ? line : old + "\\n" + line;
+        if (combined.length() > MAX_LOG_CHARS) combined = combined.substring(combined.length() - MAX_LOG_CHARS);
+        prefs.edit().putString(LOG_KEY, combined).apply();
         if (usbEvents != null) usbEvents.setText(lastUsbEvent);
     }
 
-    private void refreshUsbAccessoryStatus() {
+    private void sampleUsbState(String source) {
         if (usbManager == null) {
-            usbStatus.setText("USB service unavailable on this device.");
-            selectedAccessory = null;
+            recordUsbEvent(source + " | USB_SERVICE_UNAVAILABLE");
             return;
         }
         UsbAccessory[] accessories = usbManager.getAccessoryList();
-        if (accessories == null || accessories.length == 0) {
+        HashMap<String, UsbDevice> devices = usbManager.getDeviceList();
+        StringBuilder snapshot = new StringBuilder();
+        snapshot.append(source).append(" | ACCESSORY_COUNT=").append(accessories == null ? 0 : accessories.length);
+        if (accessories != null) {
+            for (UsbAccessory accessory : accessories) {
+                snapshot.append(" | ACCESSORY=")
+                        .append(accessory.getManufacturer()).append("/")
+                        .append(accessory.getModel()).append("/")
+                        .append(accessory.getVersion())
+                        .append(" permission=").append(usbManager.hasPermission(accessory));
+            }
+        }
+        snapshot.append(" | HOST_DEVICE_COUNT=").append(devices == null ? 0 : devices.size());
+        if (devices != null) {
+            for (Map.Entry<String, UsbDevice> entry : devices.entrySet()) {
+                UsbDevice device = entry.getValue();
+                snapshot.append(" | DEVICE=").append(entry.getKey())
+                        .append(" vid=").append(device.getVendorId())
+                        .append(" pid=").append(device.getProductId())
+                        .append(" class=").append(device.getDeviceClass())
+                        .append(" permission=").append(usbManager.hasPermission(device));
+            }
+        }
+        String value = snapshot.toString();
+        if (!value.equals(lastSnapshot)) {
+            lastSnapshot = value;
+            recordUsbEvent("STATE_CHANGE | " + value);
+        }
+        updateUsbStatus(accessories, devices);
+    }
+
+    private void refreshUsbAccessoryStatus() {
+        sampleUsbState("MANUAL_CHECK");
+    }
+
+    private void updateUsbStatus(UsbAccessory[] accessories, HashMap<String, UsbDevice> devices) {
+        int accessoryCount = accessories == null ? 0 : accessories.length;
+        int deviceCount = devices == null ? 0 : devices.size();
+        if (accessoryCount == 0) {
             selectedAccessory = null;
-            usbStatus.setText("No USB accessory is currently exposed to this app. This does not prove the cable or receiver is faulty.");
+            usbStatus.setText("AOA accessory: NOT EXPOSED\\nUSB Host devices: " + deviceCount
+                    + "\\nMeaning: no AOA accessory currently listed; this is not the same as USB cable disconnect.");
             return;
         }
         selectedAccessory = accessories[0];
         boolean granted = usbManager.hasPermission(selectedAccessory);
-        usbStatus.setText("USB accessory detected\nManufacturer: " + selectedAccessory.getManufacturer()
-                + "\nModel: " + selectedAccessory.getModel()
-                + "\nVersion: " + selectedAccessory.getVersion()
-                + "\nApp permission: " + (granted ? "GRANTED" : "NOT GRANTED")
-                + "\nUSB stream: CLOSED (safe probe)");
+        usbStatus.setText("AOA accessory: DETECTED\\nManufacturer: " + selectedAccessory.getManufacturer()
+                + "\\nModel: " + selectedAccessory.getModel()
+                + "\\nVersion: " + selectedAccessory.getVersion()
+                + "\\nPermission: " + (granted ? "GRANTED" : "NOT GRANTED")
+                + "\\nUSB Host devices: " + deviceCount
+                + "\\nUSB stream: CLOSED (passive diagnostics)");
+    }
+
+    private void exportUsbLog() {
+        String log = getSharedPreferences(PREFS, MODE_PRIVATE).getString(LOG_KEY, "");
+        if (log.isEmpty()) log = "No USB diagnostic events recorded.";
+        String report = "CarAsistant Standalone USB diagnostics\\n"
+                + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\\n"
+                + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\\n"
+                + "App: " + BuildConfig.VERSION_NAME + "\\n\\n" + log;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "CarAsistant USB diagnostics");
+        send.putExtra(Intent.EXTRA_TEXT, report);
+        startActivity(Intent.createChooser(send, "Share USB diagnostic log"));
     }
 
     private void requestUsbPermission() {
