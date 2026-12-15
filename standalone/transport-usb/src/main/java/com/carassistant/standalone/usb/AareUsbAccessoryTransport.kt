@@ -56,10 +56,10 @@ class AareUsbAccessoryTransport(
             "Android Open Automotive Protocol",
         )
 
-        fun isSupportedAccessory(accessory: UsbAccessory): Boolean =
+        @JvmStatic fun isSupportedAccessory(accessory: UsbAccessory): Boolean =
             isSupportedModel(accessory.model)
 
-        fun isSupportedModel(model: String?): Boolean =
+        @JvmStatic fun isSupportedModel(model: String?): Boolean =
             model in supportedModels
     }
 }
