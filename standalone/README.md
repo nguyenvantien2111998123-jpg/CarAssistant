@@ -18,7 +18,7 @@ Independent, unrooted CarAsistant implementation track. AARE (prototux/AARE) is 
 - `:diagnostics`: redacted exportable USB/AAP/receiver logs.
 - `:app`: setup, foreground service and module composition.
 
-Current code is still the Stage 2.3 USB diagnostic shell; this architecture is the target for the refactor, not a claim that AAP or projection is implemented yet.
+The AARE `:aap` pure-JVM protocol module is now included as a pinned GPL-3.0-or-later Git submodule. The new `:transport-usb` Android library provides an explicit-open AOA byte transport. The app build compiles both modules; it does not yet start an AAP session or project video/audio.
 
 ## Build
 Requires JDK 17 and Android SDK Platform 36.
