@@ -17,8 +17,8 @@ GitHub Actions builds this project on pushes to `feature/carassistant-standalone
 
 ## Staged implementation
 1. Foundation and CI build (current).
-2. Isolated AAP protocol spike; validate USB/TLS/certificate behavior.
-3. Projection video and touch channel.
+2. Read-only USB accessory probe on the phone; then isolated AAP transport/TLS compatibility tests.
+3. Projection video and touch channel, only after transport and certificate gates pass.
 4. MediaSession observation/control via public Android APIs.
 5. User-triggered voice assistant.
 6. Car display UI and optional WYN integration.
@@ -36,3 +36,9 @@ The build workflow uses the Android SDK preinstalled on the GitHub-hosted runner
 
 
 Stage 1 compile fix: explicitly enable generated BuildConfig in the Android application module.
+
+
+## Stage 2 USB probe
+The current Stage 2 probe only calls Android's public `UsbManager.getAccessoryList()` after the user taps **Check USB accessory**. It displays accessory manufacturer/model/version when Android exposes one. It does not open the accessory, claim USB ownership, register an attach intent filter, start AAP, or interfere with Android Auto. A result of "none exposed" is inconclusive and must not be treated as a failed cable or head unit.
+
+AAP integration gate: AARE is GPL-3.0. Its code is being reviewed as a protocol/compatibility reference only; no AARE source or binary is bundled in this project at this stage. Any direct code integration requires an explicit licensing decision and full compliance review. No private Google/OEM keys will be extracted, embedded, or redistributed.
