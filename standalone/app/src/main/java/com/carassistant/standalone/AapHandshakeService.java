@@ -49,7 +49,7 @@ public final class AapHandshakeService extends Service {
         startAsForeground();
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             if (session != null && !session.isClosed()) session.stop(ByeByeReason.USER_SELECTION);
-            setStatus("AAP probe stopped by user.");
+            setStatus("Đã dừng kiểm tra AAP theo yêu cầu người dùng.");
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf();
         } else startProbe();
@@ -57,7 +57,7 @@ public final class AapHandshakeService extends Service {
     }
 
     private void startProbe() {
-        if (session != null && !session.isClosed()) { setStatus("AAP handshake probe is already running."); return; }
+        if (session != null && !session.isClosed()) { setStatus("Quá trình kiểm tra bắt tay AAP đang chạy."); return; }
         UsbManager usb = (UsbManager) getSystemService(USB_SERVICE);
         UsbAccessory accessory = null;
         UsbAccessory[] accessories = usb == null ? null : usb.getAccessoryList();
@@ -65,24 +65,24 @@ public final class AapHandshakeService extends Service {
             if (AareUsbAccessoryTransport.isSupportedAccessory(candidate)) { accessory = candidate; break; }
         }
         if (accessory == null) {
-            setStatus("No supported Android Auto AOA accessory is currently exposed.");
+            setStatus("Hiện hệ thống chưa cung cấp thiết bị AOA Android Auto được hỗ trợ.");
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return;
         }
         if (!usb.hasPermission(accessory)) {
-            setStatus("USB accessory permission is not granted. Grant USB access, then start the probe again.");
+            setStatus("Chưa được cấp quyền truy cập thiết bị USB. Hãy cấp quyền rồi bắt đầu kiểm tra lại.");
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return;
         }
         final AareUsbAccessoryTransport transport;
         try { transport = new AareUsbAccessoryTransport(usb, accessory); }
         catch (Exception e) {
-            setStatus("USB transport open failed: " + message(e));
+            setStatus("Không thể mở kết nối USB: " + message(e));
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return;
         }
         final String peerKey = "usb:" + safe(accessory.getManufacturer()) + "|" + safe(accessory.getModel());
         final PhoneIdentity identity;
         try { identity = new AapIdentityStore(this).loadOrCreate(); }
         catch (Exception e) {
-            transport.close(); setStatus("Local AAP identity could not be created: " + message(e));
+            transport.close(); setStatus("Không thể tạo danh tính AAP trên thiết bị: " + message(e));
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return;
         }
         final AapHeadUnitPinStore pins = new AapHeadUnitPinStore(this);
@@ -96,13 +96,13 @@ public final class AapHandshakeService extends Service {
             @Override public List<ServiceChannel> onServiceDiscovery(AapSession active, ServiceDiscoveryResponse response) {
                 List<String> ids = new ArrayList<>();
                 for (aap_protobuf.service.ServiceOuterClass.Service service : response.getChannelsList()) ids.add(String.valueOf(service.getId()));
-                setStatus("AAP TLS and service discovery succeeded. Receiver channels: " + response.getChannelsCount()
-                        + " [" + android.text.TextUtils.join(", ", ids) + "]. No projection channels opened in this probe.");
-                appendLog("Service discovery received: " + response.getChannelsCount() + " channels");
+                setStatus("Đã thiết lập TLS và dò tìm dịch vụ AAP thành công. Số kênh của đầu xe: " + response.getChannelsCount()
+                        + " [" + android.text.TextUtils.join(", ", ids) + "]. Bài kiểm tra này chưa mở kênh trình chiếu.");
+                appendLog("Đã nhận kết quả dò tìm dịch vụ: " + response.getChannelsCount() + " channels");
                 return Collections.emptyList();
             }
             @Override public void onRunning(AapSession active) {
-                setStatus("AAP control session RUNNING. USB/AAP handshake succeeded; video/audio/input channels are not enabled in this probe.");
+                setStatus("Phiên điều khiển AAP ĐANG CHẠY. Bắt tay USB/AAP thành công; bài kiểm tra này chưa bật các kênh hình ảnh/âm thanh/đầu vào.");
             }
             @Override public void onAudioFocus(AapSession active, AudioFocusNotification notification) {}
             @Override public void onNavFocus(AapSession active, NavFocusNotification notification) {}
@@ -112,11 +112,11 @@ public final class AapHandshakeService extends Service {
                 if (refusal != null) {
                     prefs().edit().putString(KEY_PENDING_PEER, refusal.getPeerKey())
                             .putString(KEY_PENDING_FINGERPRINT, refusal.getFingerprint()).apply();
-                    setStatus("Receiver certificate is not trusted. SHA-256: " + refusal.getFingerprint()
-                            + ". Verify the fingerprint before using Trust and retry.");
+                    setStatus("Chứng chỉ đầu xe chưa được tin cậy. SHA-256: " + refusal.getFingerprint()
+                            + ". Hãy xác minh dấu vân tay trước khi chọn Tin cậy và thử lại.");
                 } else if (active.getCertificateRefusal() != null) {
-                    setStatus("Receiver refused the phone's self-signed TLS identity. This factory head unit may require its own authorized phone certificate; no bypass is attempted.");
-                } else setStatus("AAP session closed: " + reason);
+                    setStatus("Đầu xe từ chối danh tính TLS tự ký của điện thoại. Đầu xe nguyên bản này có thể yêu cầu chứng chỉ điện thoại được cấp phép riêng; ứng dụng không tìm cách vượt qua cơ chế xác thực.");
+                } else setStatus("Phiên AAP đã đóng: " + reason);
                 appendLog("Closed: " + reason + "; error=" + message(error));
                 stopForeground(STOP_FOREGROUND_REMOVE); stopSelf();
             }
@@ -126,7 +126,7 @@ public final class AapHandshakeService extends Service {
         session = new AapSession(transport, identity,
                 new PhoneDescription(Build.MODEL, "CarAsistant Standalone", null, null, null, null),
                 callbacks, log, options);
-        setStatus("USB stream opened. Waiting for AAP version/TLS handshake from receiver…");
+        setStatus("Đã mở luồng USB. Đang chờ đầu xe bắt tay phiên bản AAP/TLS…");
         appendLog("Probe started: " + transport.getName());
         session.start();
     }
@@ -141,8 +141,8 @@ public final class AapHandshakeService extends Service {
     private void startAsForeground() {
         Notification notification = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("CarAsistant AAP connection")
-                .setContentText("Testing USB projection protocol").setOngoing(true).build();
+                .setContentTitle("Kết nối AAP của CarAsistant")
+                .setContentText("Đang kiểm tra giao thức trình chiếu qua USB").setOngoing(true).build();
         if (Build.VERSION.SDK_INT >= 29)
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(NOTIFICATION_ID, notification);
@@ -150,7 +150,7 @@ public final class AapHandshakeService extends Service {
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Car connection", NotificationManager.IMPORTANCE_LOW));
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Kết nối với xe", NotificationManager.IMPORTANCE_LOW));
         }
     }
     private void setStatus(String value) { prefs().edit().putString(KEY_STATUS, value).apply(); }
@@ -167,7 +167,7 @@ public final class AapHandshakeService extends Service {
 
     public static String status(Context context) {
         String value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_STATUS, null);
-        return value == null ? "AAP probe has not been started." : value;
+        return value == null ? "Chưa bắt đầu kiểm tra AAP." : value;
     }
     public static String pendingFingerprint(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PENDING_FINGERPRINT, null);
@@ -185,12 +185,12 @@ public final class AapHandshakeService extends Service {
         String peer = prefs.getString(KEY_PENDING_PEER, null);
         String fingerprint = prefs.getString(KEY_PENDING_FINGERPRINT, null);
         if (peer == null || peer.trim().isEmpty() || fingerprint == null || fingerprint.trim().isEmpty()) {
-            prefs.edit().putString(KEY_STATUS, "There is no pending receiver certificate to trust.").apply();
+            prefs.edit().putString(KEY_STATUS, "Không có chứng chỉ đầu xe nào đang chờ xác nhận tin cậy.").apply();
             return;
         }
         new AapHeadUnitPinStore(context).add(peer, fingerprint);
         prefs.edit().remove(KEY_PENDING_PEER).remove(KEY_PENDING_FINGERPRINT)
-                .putString(KEY_STATUS, "Receiver certificate pin saved. Reconnecting to verify it…").apply();
+                .putString(KEY_STATUS, "Đã lưu dấu vân tay chứng chỉ đầu xe. Đang kết nối lại để xác minh…").apply();
         start(context);
     }
 }
