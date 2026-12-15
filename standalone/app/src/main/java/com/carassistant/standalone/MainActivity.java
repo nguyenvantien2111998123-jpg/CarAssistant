@@ -4,8 +4,11 @@ import android.app.Activity;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.hardware.usb.UsbAccessory;
+import android.hardware.usb.UsbManager;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -41,6 +44,34 @@ public final class MainActivity extends Activity {
 
         root.addView(section("Development stage", "Stage 1 — independent app foundation"));
         root.addView(section("Vehicle connection", "Not connected · AAP adapter is not implemented yet"));
+        root.addView(section("USB / AOA transport", "Stage 2 probe · read-only accessory detection"));
+
+        TextView usbStatus = text("USB accessory: not checked", 13, MUTED, false);
+        usbStatus.setPadding(0, dp(4), 0, dp(8));
+        root.addView(usbStatus);
+        Button usbCheck = new Button(this);
+        usbCheck.setText("Check USB accessory");
+        usbCheck.setAllCaps(false);
+        usbCheck.setOnClickListener(v -> {
+            UsbManager usb = (UsbManager) getSystemService(USB_SERVICE);
+            if (usb == null) {
+                usbStatus.setText("USB accessory: USB service unavailable");
+                return;
+            }
+            UsbAccessory[] accessories = usb.getAccessoryList();
+            if (accessories == null || accessories.length == 0) {
+                usbStatus.setText("USB accessory: none exposed to this app. This does not prove the cable or head unit is faulty.");
+                return;
+            }
+            StringBuilder result = new StringBuilder("USB accessories detected: ").append(accessories.length);
+            for (UsbAccessory accessory : accessories) {
+                result.append("\\nManufacturer: ").append(accessory.getManufacturer())
+                        .append("\\nModel: ").append(accessory.getModel())
+                        .append("\\nVersion: ").append(accessory.getVersion());
+            }
+            usbStatus.setText(result.toString());
+        });
+        root.addView(usbCheck);
         root.addView(section("Media engine", "Not initialized · no media session is intercepted"));
         root.addView(section("Voice assistant", "Not initialized · microphone permission is not requested"));
         root.addView(section("Privacy", "No root · no LSPosed · no Shizuku · no overlay · no banking-app access"));
