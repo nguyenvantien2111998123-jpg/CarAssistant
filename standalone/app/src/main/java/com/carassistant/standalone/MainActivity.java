@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
     private static final String PREFS = "usb_diagnostics";
     private static final String LOG_KEY = "events";
     private static final int MAX_LOG_CHARS = 24000;
-    private String lastUsbEvent = "No USB event observed yet.";
+    private String lastUsbEvent = "Chưa ghi nhận sự kiện USB nào.";
     private String lastSnapshot = "";
     private final Runnable usbPoll = new Runnable() {
         @Override public void run() {
@@ -85,18 +85,18 @@ public final class MainActivity extends Activity {
             if (UsbManager.ACTION_USB_ACCESSORY_DETACHED.equals(action)) {
                 selectedAccessory = null;
                 recordUsbEvent("BROADCAST ACCESSORY_DETACHED");
-                if (usbStatus != null) usbStatus.setText("USB accessory detached. No stream was opened.");
+                if (usbStatus != null) usbStatus.setText("Thiết bị phụ kiện USB đã ngắt kết nối. Không có luồng dữ liệu nào được mở.");
                 return;
             }
             if (!ACTION_USB_PERMISSION.equals(action)) return;
-            boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
+            boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_ĐÃ CẤP, false);
             UsbAccessory accessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
             if (accessory != null) selectedAccessory = accessory;
-            recordUsbEvent(granted ? "BROADCAST PERMISSION_GRANTED" : "BROADCAST PERMISSION_DENIED");
+            recordUsbEvent(granted ? "BROADCAST PERMISSION_ĐÃ CẤP" : "BROADCAST PERMISSION_DENIED");
             if (usbStatus != null) {
                 usbStatus.setText(granted
-                        ? "USB permission: GRANTED for this connection. Transport is still closed; AAP is not started."
-                        : "USB permission: DENIED. No USB stream was opened.");
+                        ? "Quyền USB: ĐÃ CẤP cho kết nối này. Luồng USB vẫn đóng; AAP chưa được khởi chạy."
+                        : "Quyền USB: BỊ TỪ CHỐI. Luồng USB chưa được mở.");
             }
         }
     };
@@ -115,60 +115,60 @@ public final class MainActivity extends Activity {
         root.setPadding(dp(22), dp(28), dp(22), dp(28));
         scroll.addView(root);
 
-        root.addView(text("UNIVERSAL VEHICLE PLATFORM", 11, ACCENT, true));
+        root.addView(text("NỀN TẢNG KẾT NỐI Ô TÔ", 11, ACCENT, true));
         TextView title = text("CarAsistant", 30, PRIMARY, true);
         title.setPadding(0, dp(8), 0, 0);
         root.addView(title);
-        TextView subtitle = text("Standalone · HyperOS edition", 15, MUTED, false);
+        TextView subtitle = text("Bản độc lập · HyperOS", 15, MUTED, false);
         subtitle.setPadding(0, dp(4), 0, dp(22));
         root.addView(subtitle);
 
-        root.addView(section("Development stage", "Stage 3 — AARE AAP handshake probe"));
-        root.addView(section("Vehicle connection", "Not connected · AAP adapter is not implemented yet"));
-        root.addView(section("USB / AOA transport", "AARE-derived USB transport · explicit open/close"));
+        root.addView(section("Giai đoạn phát triển", "Giai đoạn 3 — Kiểm tra bắt tay giao thức AAP (AARE)"));
+        root.addView(section("Kết nối với xe", "Chưa kết nối · Bộ điều hợp AAP chưa được triển khai"));
+        root.addView(section("Kết nối USB / AOA", "Bộ truyền tải USB dựa trên AARE · chủ động mở/đóng kết nối"));
 
-        usbStatus = text("USB accessory: not checked", 13, MUTED, false);
+        usbStatus = text("Thiết bị USB: chưa kiểm tra", 13, MUTED, false);
         usbStatus.setPadding(0, dp(4), 0, dp(8));
         root.addView(usbStatus);
         usbEvents = text(lastUsbEvent, 12, MUTED, false);
         usbEvents.setPadding(0, dp(2), 0, dp(10));
         root.addView(usbEvents);
         Button usbCheck = new Button(this);
-        usbCheck.setText("Check USB accessory");
+        usbCheck.setText("Kiểm tra thiết bị USB");
         usbCheck.setAllCaps(false);
         usbCheck.setOnClickListener(v -> refreshUsbAccessoryStatus());
         root.addView(usbCheck);
 
         Button usbPermission = new Button(this);
-        usbPermission.setText("Request USB access permission");
+        usbPermission.setText("Yêu cầu quyền truy cập USB");
         usbPermission.setAllCaps(false);
         usbPermission.setOnClickListener(v -> requestUsbPermission());
         root.addView(usbPermission);
         Button exportUsbLog = new Button(this);
-        exportUsbLog.setText("Export USB diagnostic log");
+        exportUsbLog.setText("Xuất nhật ký chẩn đoán USB");
         exportUsbLog.setAllCaps(false);
         exportUsbLog.setOnClickListener(v -> exportUsbLog());
         root.addView(exportUsbLog);
 
-        root.addView(section("AAP protocol", "AARE core integrated · handshake-only test"));
+        root.addView(section("Giao thức AAP", "Đã tích hợp lõi AARE · chỉ kiểm tra bắt tay"));
         aapStatus = text(AapHandshakeService.status(this), 13, MUTED, false);
         aapStatus.setPadding(0, dp(4), 0, dp(8));
         root.addView(aapStatus);
 
         Button startAap = new Button(this);
-        startAap.setText("Start AAP handshake test");
+        startAap.setText("Bắt đầu kiểm tra bắt tay AAP");
         startAap.setAllCaps(false);
-        startAap.setOnClickListener(v -> confirmStartAap());
+        startAap.setOnClickListener(v -> confirmBắt đầuAap());
         root.addView(startAap);
 
         Button trustAap = new Button(this);
-        trustAap.setText("Trust receiver certificate and retry");
+        trustAap.setText("Tin cậy chứng chỉ của đầu xe và thử lại");
         trustAap.setAllCaps(false);
         trustAap.setOnClickListener(v -> confirmTrustAap());
         root.addView(trustAap);
 
         Button stopAap = new Button(this);
-        stopAap.setText("Stop AAP connection");
+        stopAap.setText("Dừng kết nối AAP");
         stopAap.setAllCaps(false);
         stopAap.setOnClickListener(v -> {
             AapHandshakeService.stop(this);
@@ -177,31 +177,31 @@ public final class MainActivity extends Activity {
         root.addView(stopAap);
 
         Button exportAapLog = new Button(this);
-        exportAapLog.setText("Export AAP diagnostic log");
+        exportAapLog.setText("Xuất nhật ký chẩn đoán AAP");
         exportAapLog.setAllCaps(false);
         exportAapLog.setOnClickListener(v -> exportAapLog());
         root.addView(exportAapLog);
 
-        usbStatus.setText("USB accessory: not checked. Detection and permission are separate; this app never opens the USB stream in this stage.");
-        root.addView(section("Media engine", "Not initialized · no media session is intercepted"));
-        root.addView(section("Voice assistant", "Not initialized · microphone permission is not requested"));
-        root.addView(section("Privacy", "No root · no LSPosed · no Shizuku · no overlay · no banking-app access"));
+        usbStatus.setText("Thiết bị USB: chưa kiểm tra. Detection and permission are separate; this app never opens the USB stream in this stage.");
+        root.addView(section("Bộ xử lý đa phương tiện", "Chưa khởi tạo · không can thiệp phiên phát đa phương tiện"));
+        root.addView(section("Trợ lý giọng nói", "Chưa khởi tạo · chưa yêu cầu quyền sử dụng micrô"));
+        root.addView(section("Quyền riêng tư", "Không root · không LSPosed · không Shizuku · không lớp phủ · không truy cập ứng dụng ngân hàng"));
 
-        TextView device = text("Device: " + Build.MANUFACTURER + " " + Build.MODEL
-                + "\nAndroid: " + Build.VERSION.RELEASE
+        TextView device = text("Thiết bị: " + Build.MANUFACTURER + " " + Build.MODEL
+                + "\nPhiên bản Android: " + Build.VERSION.RELEASE
                 + " (API " + Build.VERSION.SDK_INT + ")"
-                + "\nApp: " + BuildConfig.VERSION_NAME, 12, MUTED, false);
+                + "\nỨng dụng: " + BuildConfig.VERSION_NAME, 12, MUTED, false);
         device.setPadding(0, dp(24), 0, 0);
         root.addView(device);
-        TextView note = text("Foundation APK for real-device validation. Projection, media control and voice will be added only after their adapters pass separate tests.",
+        TextView note = text("Bản APK nền tảng để kiểm tra trên thiết bị thật. Tính năng trình chiếu, điều khiển đa phương tiện và trợ lý giọng nói chỉ được bổ sung sau khi các mô-đun tương ứng vượt qua kiểm thử riêng.",
                 13, MUTED, false);
         note.setPadding(0, dp(18), 0, 0);
         root.addView(note);
         setContentView(scroll);
     }
 
-    @Override protected void onStart() {
-        super.onStart();
+    @Override protected void onBắt đầu() {
+        super.onBắt đầu();
         if (!usbReceiverRegistered) {
             IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
             filter.addAction(UsbManager.ACTION_USB_ACCESSORY_ATTACHED);
@@ -242,7 +242,7 @@ public final class MainActivity extends Activity {
     private void recordUsbEvent(String event) {
         String line = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
                 .format(new Date()) + " | " + event;
-        lastUsbEvent = "Last USB event: " + line;
+        lastUsbEvent = "Sự kiện USB gần nhất: " + line;
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String old = prefs.getString(LOG_KEY, "");
         String combined = old.isEmpty() ? line : old + "\n" + line;
@@ -298,32 +298,32 @@ public final class MainActivity extends Activity {
         int deviceCount = devices == null ? 0 : devices.size();
         if (accessoryCount == 0) {
             selectedAccessory = null;
-            usbStatus.setText("AOA accessory: NOT EXPOSED\nUSB Host devices: " + deviceCount
-                    + "\nMeaning: no AOA accessory currently listed; this is not the same as USB cable disconnect.");
+            usbStatus.setText("Thiết bị AOA: KHÔNG ĐƯỢC HỆ THỐNG CUNG CẤP\nSố thiết bị USB Host: " + deviceCount
+                    + "\nÝ nghĩa: hiện không có thiết bị AOA nào trong danh sách; điều này không đồng nghĩa với việc cáp USB đã bị rút.");
             return;
         }
         selectedAccessory = accessories[0];
         boolean granted = usbManager.hasPermission(selectedAccessory);
-        usbStatus.setText("AOA accessory: DETECTED\nManufacturer: " + selectedAccessory.getManufacturer()
-                + "\nModel: " + selectedAccessory.getModel()
-                + "\nVersion: " + selectedAccessory.getVersion()
-                + "\nPermission: " + (granted ? "GRANTED" : "NOT GRANTED")
-                + "\nUSB Host devices: " + deviceCount
-                + "\nUSB stream: CLOSED (passive diagnostics)");
+        usbStatus.setText("Thiết bị AOA: ĐÃ PHÁT HIỆN\nNhà sản xuất: " + selectedAccessory.getManufacturer()
+                + "\nMẫu thiết bị: " + selectedAccessory.getModel()
+                + "\nPhiên bản: " + selectedAccessory.getVersion()
+                + "\nQuyền truy cập: " + (granted ? "ĐÃ CẤP" : "NOT ĐÃ CẤP")
+                + "\nSố thiết bị USB Host: " + deviceCount
+                + "\nLuồng USB: ĐANG ĐÓNG (chỉ chẩn đoán thụ động)");
     }
 
     private void refreshAapStatus() {
         if (aapStatus != null) aapStatus.setText(AapHandshakeService.status(this));
     }
 
-    private void confirmStartAap() {
+    private void confirmBắt đầuAap() {
         refreshUsbAccessoryStatus();
         if (selectedAccessory == null) {
-            usbStatus.setText("No Android Auto AOA accessory is currently exposed. Reconnect the USB link and check again.");
+            usbStatus.setText("Hiện hệ thống chưa cung cấp thiết bị AOA của Android Auto. Hãy kết nối lại USB rồi kiểm tra lần nữa.");
             return;
         }
         if (!AareUsbAccessoryTransport.isSupportedAccessory(selectedAccessory)) {
-            usbStatus.setText("Unsupported AOA accessory model: " + selectedAccessory.getModel());
+            usbStatus.setText("Mẫu thiết bị AOA không được hỗ trợ: " + selectedAccessory.getModel());
             return;
         }
         if (!usbManager.hasPermission(selectedAccessory)) {
@@ -331,10 +331,10 @@ public final class MainActivity extends Activity {
             return;
         }
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Start AAP handshake")
-                .setMessage("This opens the USB accessory stream and starts an AAP protocol handshake. The app uses its own self-signed phone certificate; some factory head units may reject it. No projection channels or phone-screen mirroring are started in this test.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Start", (dialog, which) -> {
+                .setTitle("Bắt đầu bắt tay AAP")
+                .setMessage("This opens the USB accessory stream and starts an Giao thức AAP handshake. The app uses its own self-signed phone certificate; some factory head units may reject it. No projection channels or phone-screen mirroring are started in this test.")
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Bắt đầu", (dialog, which) -> {
                     AapHandshakeService.start(this);
                     refreshAapStatus();
                 })
@@ -348,10 +348,10 @@ public final class MainActivity extends Activity {
             return;
         }
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Trust receiver certificate?")
-                .setMessage("SHA-256 fingerprint:\n" + fingerprint + "\n\nOnly trust this certificate if you have verified the fingerprint with the receiver manufacturer or another trusted source. Trusting it will save the pin and retry the AAP handshake.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Trust and retry", (dialog, which) -> {
+                .setTitle("Tin cậy chứng chỉ đầu xe?")
+                .setMessage("Dấu vân tay SHA-256:\n" + fingerprint + "\n\nChỉ tin cậy chứng chỉ này nếu bạn đã xác minh dấu vân tay với nhà sản xuất đầu xe hoặc nguồn đáng tin cậy khác. Khi xác nhận, ứng dụng sẽ lưu dấu vân tay và thử bắt tay AAP lại.")
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Tin cậy và thử lại", (dialog, which) -> {
                     AapHandshakeService.trustPendingAndRestart(this);
                     refreshAapStatus();
                 })
@@ -363,28 +363,28 @@ public final class MainActivity extends Activity {
         if (log == null || log.isEmpty()) log = "No AAP diagnostic events recorded.";
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "CarAsistant AAP diagnostics");
-        send.putExtra(Intent.EXTRA_TEXT, "CarAsistant Standalone AAP diagnostics\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL + "\nApp: " + BuildConfig.VERSION_NAME + "\n\n" + log);
-        startActivity(Intent.createChooser(send, "Share AAP diagnostic log"));
+        send.putExtra(Intent.EXTRA_SUBJECT, "Chẩn đoán AAP của CarAsistant");
+        send.putExtra(Intent.EXTRA_TEXT, "Nhật ký chẩn đoán AAP — CarAsistant Standalone\nThiết bị: " + Build.MANUFACTURER + " " + Build.MODEL + "\nỨng dụng: " + BuildConfig.VERSION_NAME + "\n\n" + log);
+        startActivity(Intent.createChooser(send, "Chia sẻ nhật ký chẩn đoán AAP"));
     }
 
     private void exportUsbLog() {
         String log = getSharedPreferences(PREFS, MODE_PRIVATE).getString(LOG_KEY, "");
         if (log.isEmpty()) log = "No USB diagnostic events recorded.";
-        String report = "CarAsistant Standalone USB diagnostics\n"
-                + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
-                + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
-                + "App: " + BuildConfig.VERSION_NAME + "\n\n" + log;
+        String report = "Nhật ký chẩn đoán USB — CarAsistant Standalone\n"
+                + "Thiết bị: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
+                + "Phiên bản Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                + "Ứng dụng: " + BuildConfig.VERSION_NAME + "\n\n" + log;
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "CarAsistant USB diagnostics");
+        send.putExtra(Intent.EXTRA_SUBJECT, "Chẩn đoán USB của CarAsistant");
         send.putExtra(Intent.EXTRA_TEXT, report);
-        startActivity(Intent.createChooser(send, "Share USB diagnostic log"));
+        startActivity(Intent.createChooser(send, "Chia sẻ nhật ký chẩn đoán USB"));
     }
 
     private void requestUsbPermission() {
         if (usbManager == null) {
-            usbStatus.setText("USB service unavailable on this device.");
+            usbStatus.setText("Dịch vụ USB không khả dụng trên thiết bị này.");
             return;
         }
         if (selectedAccessory == null) {
@@ -392,14 +392,14 @@ public final class MainActivity extends Activity {
             if (selectedAccessory == null) return;
         }
         if (usbManager.hasPermission(selectedAccessory)) {
-            usbStatus.setText("USB permission is already GRANTED for this connection. USB stream remains CLOSED.");
+            usbStatus.setText("USB permission is already ĐÃ CẤP for this connection. USB stream remains CLOSED.");
             return;
         }
         Intent callback = new Intent(ACTION_USB_PERMISSION).setPackage(getPackageName());
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
         PendingIntent permissionResult = PendingIntent.getBroadcast(this, 7102, callback, flags);
-        usbStatus.setText("Waiting for Android USB permission decision… no data stream is opened.");
+        usbStatus.setText("Đang chờ Android xác nhận quyền USB… chưa có luồng dữ liệu nào được mở.");
         usbManager.requestPermission(selectedAccessory, permissionResult);
     }
 
