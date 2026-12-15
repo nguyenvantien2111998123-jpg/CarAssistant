@@ -92,7 +92,7 @@ public final class MainActivity extends Activity {
             boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_ĐÃ CẤP, false);
             UsbAccessory accessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
             if (accessory != null) selectedAccessory = accessory;
-            recordUsbEvent(granted ? "BROADCAST PERMISSION_ĐÃ CẤP" : "BROADCAST PERMISSION_DENIED");
+            recordUsbEvent(granted ? "BROADCAST PERMISSION_GRANTED" : "BROADCAST PERMISSION_DENIED");
             if (usbStatus != null) {
                 usbStatus.setText(granted
                         ? "Quyền USB: ĐÃ CẤP cho kết nối này. Luồng USB vẫn đóng; AAP chưa được khởi chạy."
@@ -182,7 +182,7 @@ public final class MainActivity extends Activity {
         exportAapLog.setOnClickListener(v -> exportAapLog());
         root.addView(exportAapLog);
 
-        usbStatus.setText("Thiết bị USB: chưa kiểm tra. Detection and permission are separate; this app never opens the USB stream in this stage.");
+        usbStatus.setText("Thiết bị USB: chưa kiểm tra. Phát hiện thiết bị và cấp quyền là hai bước riêng biệt; ở giai đoạn này ứng dụng chưa mở luồng USB.");
         root.addView(section("Bộ xử lý đa phương tiện", "Chưa khởi tạo · không can thiệp phiên phát đa phương tiện"));
         root.addView(section("Trợ lý giọng nói", "Chưa khởi tạo · chưa yêu cầu quyền sử dụng micrô"));
         root.addView(section("Quyền riêng tư", "Không root · không LSPosed · không Shizuku · không lớp phủ · không truy cập ứng dụng ngân hàng"));
@@ -307,7 +307,7 @@ public final class MainActivity extends Activity {
         usbStatus.setText("Thiết bị AOA: ĐÃ PHÁT HIỆN\nNhà sản xuất: " + selectedAccessory.getManufacturer()
                 + "\nMẫu thiết bị: " + selectedAccessory.getModel()
                 + "\nPhiên bản: " + selectedAccessory.getVersion()
-                + "\nQuyền truy cập: " + (granted ? "ĐÃ CẤP" : "NOT ĐÃ CẤP")
+                + "\nQuyền truy cập: " + (granted ? "ĐÃ CẤP" : "CHƯA CẤP")
                 + "\nSố thiết bị USB Host: " + deviceCount
                 + "\nLuồng USB: ĐANG ĐÓNG (chỉ chẩn đoán thụ động)");
     }
@@ -332,7 +332,7 @@ public final class MainActivity extends Activity {
         }
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Bắt đầu bắt tay AAP")
-                .setMessage("This opens the USB accessory stream and starts an Giao thức AAP handshake. The app uses its own self-signed phone certificate; some factory head units may reject it. No projection channels or phone-screen mirroring are started in this test.")
+                .setMessage("Thao tác này sẽ mở luồng USB và bắt đầu quá trình bắt tay AAP. Ứng dụng sử dụng chứng chỉ điện thoại tự ký; một số đầu màn hình nguyên bản có thể từ chối chứng chỉ này. Bài kiểm tra không bật kênh trình chiếu hoặc phản chiếu màn hình điện thoại.")
                 .setNegativeButton("Hủy", null)
                 .setPositiveButton("Bắt đầu", (dialog, which) -> {
                     AapHandshakeService.start(this);
@@ -360,7 +360,7 @@ public final class MainActivity extends Activity {
 
     private void exportAapLog() {
         String log = getSharedPreferences("aap_probe", MODE_PRIVATE).getString("log", "");
-        if (log == null || log.isEmpty()) log = "No AAP diagnostic events recorded.";
+        if (log == null || log.isEmpty()) log = "Chưa có sự kiện chẩn đoán AAP nào được ghi nhận.";
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, "Chẩn đoán AAP của CarAsistant");
@@ -370,7 +370,7 @@ public final class MainActivity extends Activity {
 
     private void exportUsbLog() {
         String log = getSharedPreferences(PREFS, MODE_PRIVATE).getString(LOG_KEY, "");
-        if (log.isEmpty()) log = "No USB diagnostic events recorded.";
+        if (log.isEmpty()) log = "Chưa có sự kiện chẩn đoán USB nào được ghi nhận.";
         String report = "Nhật ký chẩn đoán USB — CarAsistant Standalone\n"
                 + "Thiết bị: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
                 + "Phiên bản Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
@@ -392,7 +392,7 @@ public final class MainActivity extends Activity {
             if (selectedAccessory == null) return;
         }
         if (usbManager.hasPermission(selectedAccessory)) {
-            usbStatus.setText("USB permission is already ĐÃ CẤP for this connection. USB stream remains CLOSED.");
+            usbStatus.setText("Kết nối này đã được cấp quyền USB. Luồng USB vẫn đang đóng.");
             return;
         }
         Intent callback = new Intent(ACTION_USB_PERMISSION).setPackage(getPackageName());
