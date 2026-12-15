@@ -7,6 +7,7 @@ on:
       - feature/carassistant-standalone-hyperos
     paths:
       - 'standalone/**'
+      - '.gitmodules'
       - '.github/workflows/build-standalone-hyperos.yml'
 
 permissions:
@@ -19,12 +20,14 @@ concurrency:
 jobs:
   build-test-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -32,7 +35,7 @@ jobs:
           cache: gradle
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
+          gradle-version: '9.9.3'
       - name: Locate Android SDK tools
         run: |
           set -euo pipefail
@@ -47,6 +50,12 @@ jobs:
           set -euo pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+      - name: Verify pinned AARE source
+        run: |
+          set -euo pipefail
+          test -f standalone/aare/LICENSE
+          test -f standalone/aare/aap/build.gradle.kts
+          git -C standalone/aare rev-parse HEAD
       - name: Run unit tests and build debug APK
         working-directory: standalone
         run: gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
@@ -59,10 +68,11 @@ jobs:
           cp "$APK" "dist/CarAsistant-Standalone-${GITHUB_SHA::7}.apk"
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
           {
-            echo "repository=${GITHUB_REPOSITORY}"
-            echo "branch=${GITHUB_REF_NAME}"
-            echo "commit=${GITHUB_SHA}"
-            echo "run_number=${GITHUB_RUN_NUMBER}"
+            echo "repository=$GITHUB_REPOSITORY"
+            echo "branch=$GITHUB_REF_NAME"
+            echo "commit=$GITHUB_SHA"
+            echo "run_number=$GITHUB_RUN_NUMBER"
+            echo "aare_commit=$(git -C standalone/aare rev-parse HEAD)"
           } > dist/BUILD_INFO.txt
           cat dist/BUILD_INFO.txt
           cat dist/SHA256SUMS.txt
