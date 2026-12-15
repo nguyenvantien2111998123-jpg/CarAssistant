@@ -65,9 +65,9 @@ public final class MainActivity extends Activity {
             }
             StringBuilder result = new StringBuilder("USB accessories detected: ").append(accessories.length);
             for (UsbAccessory accessory : accessories) {
-                result.append("\\nManufacturer: ").append(accessory.getManufacturer())
-                        .append("\\nModel: ").append(accessory.getModel())
-                        .append("\\nVersion: ").append(accessory.getVersion());
+                result.append("\nManufacturer: ").append(accessory.getManufacturer())
+                        .append("\nModel: ").append(accessory.getModel())
+                        .append("\nVersion: ").append(accessory.getVersion());
             }
             usbStatus.setText(result.toString());
         });
