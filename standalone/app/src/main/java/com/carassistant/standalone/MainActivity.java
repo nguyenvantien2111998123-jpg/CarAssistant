@@ -349,7 +349,7 @@ public final class MainActivity extends Activity {
         }
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Trust receiver certificate?")
-                .setMessage("SHA-256 fingerprint:\\n" + fingerprint + "\\n\\nOnly trust this certificate if you have verified the fingerprint with the receiver manufacturer or another trusted source. Trusting it will save the pin and retry the AAP handshake.")
+                .setMessage("SHA-256 fingerprint:\n" + fingerprint + "\n\nOnly trust this certificate if you have verified the fingerprint with the receiver manufacturer or another trusted source. Trusting it will save the pin and retry the AAP handshake.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Trust and retry", (dialog, which) -> {
                     AapHandshakeService.trustPendingAndRestart(this);
@@ -364,7 +364,7 @@ public final class MainActivity extends Activity {
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, "CarAsistant AAP diagnostics");
-        send.putExtra(Intent.EXTRA_TEXT, "CarAsistant Standalone AAP diagnostics\\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL + "\\nApp: " + BuildConfig.VERSION_NAME + "\\n\\n" + log);
+        send.putExtra(Intent.EXTRA_TEXT, "CarAsistant Standalone AAP diagnostics\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL + "\nApp: " + BuildConfig.VERSION_NAME + "\n\n" + log);
         startActivity(Intent.createChooser(send, "Share AAP diagnostic log"));
     }
 
