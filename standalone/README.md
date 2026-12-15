@@ -56,3 +56,12 @@ AAP integration gate: AARE is GPL-3.0. Its code is being reviewed as a protocol/
 
 ### Stage 2.1.1 UI correction
 The USB accessory status now uses actual newline characters for readable multi-line output. No USB transport behavior changed.
+
+
+## Stage 2.2 — USB accessory lifecycle diagnostics
+- The app refreshes the read-only accessory snapshot whenever its activity returns to the foreground.
+- It listens while the activity is started for Android USB accessory attached/detached broadcasts and records the latest event time.
+- The diagnostic remains passive: it does not claim the accessory, call `openAccessory()`, or interrupt Android Auto.
+- A missing accessory snapshot means only that Android is not exposing an AOA accessory to this app at that instant. It is not proof of a faulty cable, receiver, or USB port.
+- HyperOS China compatibility must be measured on the target device. This stage collects state transitions before transport implementation; it does not claim to solve Google Android Auto availability or establish an AAP session.
+- Next gate: confirm attach/detach and foreground-refresh behavior over repeated vehicle connection cycles. Only then implement a separately gated, user-started AOA open/close test and verify stream ownership/release. AAP framing and TLS remain later independent gates.
