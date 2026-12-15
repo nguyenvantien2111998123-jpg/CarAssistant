@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private UsbAccessory selectedAccessory;
     private TextView usbStatus;
     private TextView usbEvents;
+    private TextView aapStatus;
     private boolean usbReceiverRegistered;
     private boolean diagnosticsRunning;
     private final Handler usbHandler = new Handler(Looper.getMainLooper());
@@ -147,6 +148,36 @@ public final class MainActivity extends Activity {
         exportUsbLog.setAllCaps(false);
         exportUsbLog.setOnClickListener(v -> exportUsbLog());
         root.addView(exportUsbLog);
+
+        root.addView(section("AAP protocol", "AARE core integrated · handshake-only test"));
+        aapStatus = text(AapHandshakeService.status(this), 13, MUTED, false);
+        aapStatus.setPadding(0, dp(4), 0, dp(8));
+        root.addView(aapStatus);
+
+        Button startAap = new Button(this);
+        startAap.setText("Start AAP handshake test");
+        startAap.setAllCaps(false);
+        startAap.setOnClickListener(v -> confirmStartAap());
+        root.addView(startAap);
+
+        Button trustAap = new Button(this);
+        trustAap.setText("Trust receiver certificate and retry");
+        trustAap.setAllCaps(false);
+        trustAap.setOnClickListener(v -> {
+            AapHandshakeService.trustPendingAndRestart(this);
+            refreshAapStatus();
+        });
+        root.addView(trustAap);
+
+        Button stopAap = new Button(this);
+        stopAap.setText("Stop AAP connection");
+        stopAap.setAllCaps(false);
+        stopAap.setOnClickListener(v -> {
+            AapHandshakeService.stop(this);
+            refreshAapStatus();
+        });
+        root.addView(stopAap);
+
         usbStatus.setText("USB accessory: not checked. Detection and permission are separate; this app never opens the USB stream in this stage.");
         root.addView(section("Media engine", "Not initialized · no media session is intercepted"));
         root.addView(section("Voice assistant", "Not initialized · microphone permission is not requested"));
@@ -251,6 +282,7 @@ public final class MainActivity extends Activity {
             recordUsbEvent("STATE_CHANGE | " + value);
         }
         updateUsbStatus(accessories, devices);
+        refreshAapStatus();
     }
 
     private void refreshUsbAccessoryStatus() {
@@ -274,6 +306,35 @@ public final class MainActivity extends Activity {
                 + "\nPermission: " + (granted ? "GRANTED" : "NOT GRANTED")
                 + "\nUSB Host devices: " + deviceCount
                 + "\nUSB stream: CLOSED (passive diagnostics)");
+    }
+
+    private void refreshAapStatus() {
+        if (aapStatus != null) aapStatus.setText(AapHandshakeService.status(this));
+    }
+
+    private void confirmStartAap() {
+        refreshUsbAccessoryStatus();
+        if (selectedAccessory == null) {
+            usbStatus.setText("No Android Auto AOA accessory is currently exposed. Reconnect the USB link and check again.");
+            return;
+        }
+        if (!AareUsbAccessoryTransport.isSupportedAccessory(selectedAccessory)) {
+            usbStatus.setText("Unsupported AOA accessory model: " + selectedAccessory.getModel());
+            return;
+        }
+        if (!usbManager.hasPermission(selectedAccessory)) {
+            requestUsbPermission();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Start AAP handshake")
+                .setMessage("This opens the USB accessory stream and starts an AAP protocol handshake. The app uses its own self-signed phone certificate; some factory head units may reject it. No projection channels or phone-screen mirroring are started in this test.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Start", (dialog, which) -> {
+                    AapHandshakeService.start(this);
+                    refreshAapStatus();
+                })
+                .show();
     }
 
     private void exportUsbLog() {
