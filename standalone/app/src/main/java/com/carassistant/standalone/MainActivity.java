@@ -1,6 +1,11 @@
 package com.carassistant.standalone;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,9 +25,30 @@ public final class MainActivity extends Activity {
     private static final int PRIMARY = Color.rgb(230, 238, 248);
     private static final int MUTED = Color.rgb(153, 169, 188);
     private static final int ACCENT = Color.rgb(83, 167, 255);
+    private static final String ACTION_USB_PERMISSION = "com.carassistant.standalone.debug.USB_PERMISSION";
+
+    private UsbManager usbManager;
+    private UsbAccessory selectedAccessory;
+    private TextView usbStatus;
+    private boolean usbReceiverRegistered;
+
+    private final BroadcastReceiver usbPermissionReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
+            boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
+            UsbAccessory accessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
+            if (accessory != null) selectedAccessory = accessory;
+            if (usbStatus != null) {
+                usbStatus.setText(granted
+                        ? "USB permission: GRANTED for this connection. Transport is still closed; AAP is not started."
+                        : "USB permission: DENIED. No USB stream was opened.");
+            }
+        }
+    };
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        usbManager = (UsbManager) getSystemService(USB_SERVICE);
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
 
@@ -44,34 +70,23 @@ public final class MainActivity extends Activity {
 
         root.addView(section("Development stage", "Stage 1 — independent app foundation"));
         root.addView(section("Vehicle connection", "Not connected · AAP adapter is not implemented yet"));
-        root.addView(section("USB / AOA transport", "Stage 2 probe · read-only accessory detection"));
+        root.addView(section("USB / AOA transport", "Stage 2.1 · permission-gated transport probe"));
 
-        TextView usbStatus = text("USB accessory: not checked", 13, MUTED, false);
+        usbStatus = text("USB accessory: not checked", 13, MUTED, false);
         usbStatus.setPadding(0, dp(4), 0, dp(8));
         root.addView(usbStatus);
         Button usbCheck = new Button(this);
         usbCheck.setText("Check USB accessory");
         usbCheck.setAllCaps(false);
-        usbCheck.setOnClickListener(v -> {
-            UsbManager usb = (UsbManager) getSystemService(USB_SERVICE);
-            if (usb == null) {
-                usbStatus.setText("USB accessory: USB service unavailable");
-                return;
-            }
-            UsbAccessory[] accessories = usb.getAccessoryList();
-            if (accessories == null || accessories.length == 0) {
-                usbStatus.setText("USB accessory: none exposed to this app. This does not prove the cable or head unit is faulty.");
-                return;
-            }
-            StringBuilder result = new StringBuilder("USB accessories detected: ").append(accessories.length);
-            for (UsbAccessory accessory : accessories) {
-                result.append("\nManufacturer: ").append(accessory.getManufacturer())
-                        .append("\nModel: ").append(accessory.getModel())
-                        .append("\nVersion: ").append(accessory.getVersion());
-            }
-            usbStatus.setText(result.toString());
-        });
+        usbCheck.setOnClickListener(v -> refreshUsbAccessoryStatus());
         root.addView(usbCheck);
+
+        Button usbPermission = new Button(this);
+        usbPermission.setText("Request USB access permission");
+        usbPermission.setAllCaps(false);
+        usbPermission.setOnClickListener(v -> requestUsbPermission());
+        root.addView(usbPermission);
+        usbStatus.setText("USB accessory: not checked. Detection and permission are separate; this app never opens the USB stream in this stage.");
         root.addView(section("Media engine", "Not initialized · no media session is intercepted"));
         root.addView(section("Voice assistant", "Not initialized · microphone permission is not requested"));
         root.addView(section("Privacy", "No root · no LSPosed · no Shizuku · no overlay · no banking-app access"));
@@ -87,6 +102,69 @@ public final class MainActivity extends Activity {
         note.setPadding(0, dp(18), 0, 0);
         root.addView(note);
         setContentView(scroll);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (!usbReceiverRegistered) {
+            IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(usbPermissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(usbPermissionReceiver, filter);
+            }
+            usbReceiverRegistered = true;
+        }
+    }
+
+    @Override protected void onStop() {
+        if (usbReceiverRegistered) {
+            unregisterReceiver(usbPermissionReceiver);
+            usbReceiverRegistered = false;
+        }
+        super.onStop();
+    }
+
+    private void refreshUsbAccessoryStatus() {
+        if (usbManager == null) {
+            usbStatus.setText("USB service unavailable on this device.");
+            selectedAccessory = null;
+            return;
+        }
+        UsbAccessory[] accessories = usbManager.getAccessoryList();
+        if (accessories == null || accessories.length == 0) {
+            selectedAccessory = null;
+            usbStatus.setText("No USB accessory is currently exposed to this app. This does not prove the cable or receiver is faulty.");
+            return;
+        }
+        selectedAccessory = accessories[0];
+        boolean granted = usbManager.hasPermission(selectedAccessory);
+        usbStatus.setText("USB accessory detected\\nManufacturer: " + selectedAccessory.getManufacturer()
+                + "\\nModel: " + selectedAccessory.getModel()
+                + "\\nVersion: " + selectedAccessory.getVersion()
+                + "\\nApp permission: " + (granted ? "GRANTED" : "NOT GRANTED")
+                + "\\nUSB stream: CLOSED (safe probe)");
+    }
+
+    private void requestUsbPermission() {
+        if (usbManager == null) {
+            usbStatus.setText("USB service unavailable on this device.");
+            return;
+        }
+        if (selectedAccessory == null) {
+            refreshUsbAccessoryStatus();
+            if (selectedAccessory == null) return;
+        }
+        if (usbManager.hasPermission(selectedAccessory)) {
+            usbStatus.setText("USB permission is already GRANTED for this connection. USB stream remains CLOSED.");
+            return;
+        }
+        Intent callback = new Intent(ACTION_USB_PERMISSION).setPackage(getPackageName());
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
+        PendingIntent permissionResult = PendingIntent.getBroadcast(this, 7102, callback, flags);
+        usbStatus.setText("Waiting for Android USB permission decision… no data stream is opened.");
+        usbManager.requestPermission(selectedAccessory, permissionResult);
     }
 
     private View section(String heading, String value) {
