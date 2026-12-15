@@ -17,6 +17,9 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 /** Stage-one shell. Unimplemented adapters are explicitly shown as unavailable. */
 public final class MainActivity extends Activity {
@@ -30,14 +33,30 @@ public final class MainActivity extends Activity {
     private UsbManager usbManager;
     private UsbAccessory selectedAccessory;
     private TextView usbStatus;
+    private TextView usbEvents;
     private boolean usbReceiverRegistered;
+    private String lastUsbEvent = "No USB attach/detach event observed in this app session.";
 
     private final BroadcastReceiver usbPermissionReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
-            if (!ACTION_USB_PERMISSION.equals(intent.getAction())) return;
+            String action = intent.getAction();
+            if (UsbManager.ACTION_USB_ACCESSORY_ATTACHED.equals(action)) {
+                selectedAccessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
+                recordUsbEvent("ACCESSORY ATTACHED broadcast received");
+                refreshUsbAccessoryStatus();
+                return;
+            }
+            if (UsbManager.ACTION_USB_ACCESSORY_DETACHED.equals(action)) {
+                selectedAccessory = null;
+                recordUsbEvent("ACCESSORY DETACHED broadcast received");
+                if (usbStatus != null) usbStatus.setText("USB accessory detached. No stream was opened.");
+                return;
+            }
+            if (!ACTION_USB_PERMISSION.equals(action)) return;
             boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
             UsbAccessory accessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
             if (accessory != null) selectedAccessory = accessory;
+            recordUsbEvent(granted ? "USB permission granted" : "USB permission denied");
             if (usbStatus != null) {
                 usbStatus.setText(granted
                         ? "USB permission: GRANTED for this connection. Transport is still closed; AAP is not started."
@@ -75,6 +94,9 @@ public final class MainActivity extends Activity {
         usbStatus = text("USB accessory: not checked", 13, MUTED, false);
         usbStatus.setPadding(0, dp(4), 0, dp(8));
         root.addView(usbStatus);
+        usbEvents = text(lastUsbEvent, 12, MUTED, false);
+        usbEvents.setPadding(0, dp(2), 0, dp(10));
+        root.addView(usbEvents);
         Button usbCheck = new Button(this);
         usbCheck.setText("Check USB accessory");
         usbCheck.setAllCaps(false);
@@ -108,6 +130,8 @@ public final class MainActivity extends Activity {
         super.onStart();
         if (!usbReceiverRegistered) {
             IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
+            filter.addAction(UsbManager.ACTION_USB_ACCESSORY_ATTACHED);
+            filter.addAction(UsbManager.ACTION_USB_ACCESSORY_DETACHED);
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(usbPermissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
             } else {
@@ -117,12 +141,23 @@ public final class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        refreshUsbAccessoryStatus();
+    }
+
     @Override protected void onStop() {
         if (usbReceiverRegistered) {
             unregisterReceiver(usbPermissionReceiver);
             usbReceiverRegistered = false;
         }
         super.onStop();
+    }
+
+    private void recordUsbEvent(String event) {
+        lastUsbEvent = "Last USB event: " + new SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                .format(new Date()) + " — " + event;
+        if (usbEvents != null) usbEvents.setText(lastUsbEvent);
     }
 
     private void refreshUsbAccessoryStatus() {
