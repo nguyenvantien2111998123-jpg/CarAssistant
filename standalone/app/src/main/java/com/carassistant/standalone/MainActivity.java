@@ -12,7 +12,6 @@ import android.os.Bundle;
 import android.hardware.usb.UsbAccessory;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbManager;
-import android.net.Uri;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
@@ -61,6 +60,20 @@ public final class MainActivity extends Activity {
     private final BroadcastReceiver usbPermissionReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
+            if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(action)) {
+                UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                recordUsbEvent("BROADCAST USB_DEVICE_ATTACHED"
+                        + (device == null ? "" : " vid=" + device.getVendorId() + " pid=" + device.getProductId()));
+                sampleUsbState("DEVICE_ATTACHED");
+                return;
+            }
+            if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)) {
+                UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                recordUsbEvent("BROADCAST USB_DEVICE_DETACHED"
+                        + (device == null ? "" : " vid=" + device.getVendorId() + " pid=" + device.getProductId()));
+                sampleUsbState("DEVICE_DETACHED");
+                return;
+            }
             if (UsbManager.ACTION_USB_ACCESSORY_ATTACHED.equals(action)) {
                 selectedAccessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
                 recordUsbEvent("BROADCAST ACCESSORY_ATTACHED");
@@ -158,6 +171,8 @@ public final class MainActivity extends Activity {
             IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
             filter.addAction(UsbManager.ACTION_USB_ACCESSORY_ATTACHED);
             filter.addAction(UsbManager.ACTION_USB_ACCESSORY_DETACHED);
+            filter.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+            filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(usbPermissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
             } else {
