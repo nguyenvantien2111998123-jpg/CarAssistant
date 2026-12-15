@@ -29,3 +29,7 @@ AARE is a candidate for protocol research, not yet an integrated dependency. Bef
 
 ## Device validation
 First phone-side validation target: Xiaomi HyperOS. Honda BR-V is the first receiver test only; the architecture must not hard-code that vehicle.
+
+
+## CI note
+The build workflow uses the Android SDK preinstalled on the GitHub-hosted runner and installs only the required SDK platform/build-tools packages. This avoids the obsolete `tools` package lookup from the previous SDK setup action.
