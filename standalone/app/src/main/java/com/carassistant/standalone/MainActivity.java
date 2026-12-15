@@ -164,10 +164,7 @@ public final class MainActivity extends Activity {
         Button trustAap = new Button(this);
         trustAap.setText("Trust receiver certificate and retry");
         trustAap.setAllCaps(false);
-        trustAap.setOnClickListener(v -> {
-            AapHandshakeService.trustPendingAndRestart(this);
-            refreshAapStatus();
-        });
+        trustAap.setOnClickListener(v -> confirmTrustAap());
         root.addView(trustAap);
 
         Button stopAap = new Button(this);
@@ -178,6 +175,12 @@ public final class MainActivity extends Activity {
             refreshAapStatus();
         });
         root.addView(stopAap);
+
+        Button exportAapLog = new Button(this);
+        exportAapLog.setText("Export AAP diagnostic log");
+        exportAapLog.setAllCaps(false);
+        exportAapLog.setOnClickListener(v -> exportAapLog());
+        root.addView(exportAapLog);
 
         usbStatus.setText("USB accessory: not checked. Detection and permission are separate; this app never opens the USB stream in this stage.");
         root.addView(section("Media engine", "Not initialized · no media session is intercepted"));
@@ -336,6 +339,33 @@ public final class MainActivity extends Activity {
                     refreshAapStatus();
                 })
                 .show();
+    }
+
+    private void confirmTrustAap() {
+        String fingerprint = AapHandshakeService.pendingFingerprint(this);
+        if (fingerprint == null || fingerprint.isEmpty()) {
+            refreshAapStatus();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Trust receiver certificate?")
+                .setMessage("SHA-256 fingerprint:\\n" + fingerprint + "\\n\\nOnly trust this certificate if you have verified the fingerprint with the receiver manufacturer or another trusted source. Trusting it will save the pin and retry the AAP handshake.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Trust and retry", (dialog, which) -> {
+                    AapHandshakeService.trustPendingAndRestart(this);
+                    refreshAapStatus();
+                })
+                .show();
+    }
+
+    private void exportAapLog() {
+        String log = getSharedPreferences("aap_probe", MODE_PRIVATE).getString("log", "");
+        if (log == null || log.isEmpty()) log = "No AAP diagnostic events recorded.";
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT, "CarAsistant AAP diagnostics");
+        send.putExtra(Intent.EXTRA_TEXT, "CarAsistant Standalone AAP diagnostics\\nDevice: " + Build.MANUFACTURER + " " + Build.MODEL + "\\nApp: " + BuildConfig.VERSION_NAME + "\\n\\n" + log);
+        startActivity(Intent.createChooser(send, "Share AAP diagnostic log"));
     }
 
     private void exportUsbLog() {

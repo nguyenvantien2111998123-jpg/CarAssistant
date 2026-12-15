@@ -206,6 +206,9 @@ class AapHandshakeService : Service() {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
         }
 
+        @JvmStatic fun pendingFingerprint(context: Context): String? =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PENDING_FINGERPRINT, null)
+
         @JvmStatic fun trustPendingAndRestart(context: Context) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val peer = prefs.getString(KEY_PENDING_PEER, null)
