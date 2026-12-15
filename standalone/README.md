@@ -65,3 +65,12 @@ The USB accessory status now uses actual newline characters for readable multi-l
 - A missing accessory snapshot means only that Android is not exposing an AOA accessory to this app at that instant. It is not proof of a faulty cable, receiver, or USB port.
 - HyperOS China compatibility must be measured on the target device. This stage collects state transitions before transport implementation; it does not claim to solve Google Android Auto availability or establish an AAP session.
 - Next gate: confirm attach/detach and foreground-refresh behavior over repeated vehicle connection cycles. Only then implement a separately gated, user-started AOA open/close test and verify stream ownership/release. AAP framing and TLS remain later independent gates.
+
+
+## Stage 2.3 — persistent USB state diagnostics
+- Samples USB state every 2 seconds only while the diagnostic activity is in the foreground; it does not run a background polling service.
+- Records state changes and USB accessory/device attach-detach broadcasts with timestamps in app-private preferences. The log is bounded to the latest 24 KB.
+- Captures both AOA accessory enumeration (getAccessoryList) and USB Host device enumeration (getDeviceList), including permission state and VID/PID/class where available.
+- Adds an in-app Export USB diagnostic log action using Android's share sheet. No storage permission or ADB/logcat is needed.
+- Still does not open a USB stream, claim an interface, send AOA/AAP messages, or interrupt the receiver.
+- AOA accessory mode and USB Host device mode are distinct Android USB roles. An empty list in one API must not be interpreted as proof that the cable is physically disconnected.
