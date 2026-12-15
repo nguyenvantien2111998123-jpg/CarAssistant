@@ -16,7 +16,6 @@ import aap_protobuf.service.control.message.AudioFocusNotificationOuterClass.Aud
 import aap_protobuf.service.control.message.ByeByeReasonOuterClass.ByeByeReason;
 import aap_protobuf.service.control.message.NavFocusNotificationOuterClass.NavFocusNotification;
 import aap_protobuf.service.control.message.ServiceDiscoveryResponseOuterClass.ServiceDiscoveryResponse;
-import aap_protobuf.service.ServiceOuterClass.Service;
 import net.prototux.aare.aap.AapLog;
 import net.prototux.aare.aap.AapSession;
 import net.prototux.aare.aap.PhoneDescription;
@@ -96,7 +95,7 @@ public final class AapHandshakeService extends Service {
         AapSession.Callbacks callbacks = new AapSession.Callbacks() {
             @Override public List<ServiceChannel> onServiceDiscovery(AapSession active, ServiceDiscoveryResponse response) {
                 List<String> ids = new ArrayList<>();
-                for (Service service : response.getChannelsList()) ids.add(String.valueOf(service.getId()));
+                for (aap_protobuf.service.ServiceOuterClass.Service service : response.getChannelsList()) ids.add(String.valueOf(service.getId()));
                 setStatus("AAP TLS and service discovery succeeded. Receiver channels: " + response.getChannelsCount()
                         + " [" + android.text.TextUtils.join(", ", ids) + "]. No projection channels opened in this probe.");
                 appendLog("Service discovery received: " + response.getChannelsCount() + " channels");
