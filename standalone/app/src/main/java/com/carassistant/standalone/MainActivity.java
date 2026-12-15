@@ -1,6 +1,7 @@
 package com.carassistant.standalone;
 
 import android.app.Activity;
+import com.carassistant.standalone.usb.AareUsbAccessoryTransport;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -122,9 +123,9 @@ public final class MainActivity extends Activity {
         subtitle.setPadding(0, dp(4), 0, dp(22));
         root.addView(subtitle);
 
-        root.addView(section("Development stage", "Stage 1 — independent app foundation"));
+        root.addView(section("Development stage", "Stage 3 — AARE AAP handshake probe"));
         root.addView(section("Vehicle connection", "Not connected · AAP adapter is not implemented yet"));
-        root.addView(section("USB / AOA transport", "Stage 2.2 · passive USB lifecycle diagnostics"));
+        root.addView(section("USB / AOA transport", "AARE-derived USB transport · explicit open/close"));
 
         usbStatus = text("USB accessory: not checked", 13, MUTED, false);
         usbStatus.setPadding(0, dp(4), 0, dp(8));
