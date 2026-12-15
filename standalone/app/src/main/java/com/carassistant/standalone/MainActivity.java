@@ -210,7 +210,7 @@ public final class MainActivity extends Activity {
         lastUsbEvent = "Last USB event: " + line;
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String old = prefs.getString(LOG_KEY, "");
-        String combined = old.isEmpty() ? line : old + "\\n" + line;
+        String combined = old.isEmpty() ? line : old + "\n" + line;
         if (combined.length() > MAX_LOG_CHARS) combined = combined.substring(combined.length() - MAX_LOG_CHARS);
         prefs.edit().putString(LOG_KEY, combined).apply();
         if (usbEvents != null) usbEvents.setText(lastUsbEvent);
@@ -262,27 +262,27 @@ public final class MainActivity extends Activity {
         int deviceCount = devices == null ? 0 : devices.size();
         if (accessoryCount == 0) {
             selectedAccessory = null;
-            usbStatus.setText("AOA accessory: NOT EXPOSED\\nUSB Host devices: " + deviceCount
-                    + "\\nMeaning: no AOA accessory currently listed; this is not the same as USB cable disconnect.");
+            usbStatus.setText("AOA accessory: NOT EXPOSED\nUSB Host devices: " + deviceCount
+                    + "\nMeaning: no AOA accessory currently listed; this is not the same as USB cable disconnect.");
             return;
         }
         selectedAccessory = accessories[0];
         boolean granted = usbManager.hasPermission(selectedAccessory);
-        usbStatus.setText("AOA accessory: DETECTED\\nManufacturer: " + selectedAccessory.getManufacturer()
-                + "\\nModel: " + selectedAccessory.getModel()
-                + "\\nVersion: " + selectedAccessory.getVersion()
-                + "\\nPermission: " + (granted ? "GRANTED" : "NOT GRANTED")
-                + "\\nUSB Host devices: " + deviceCount
-                + "\\nUSB stream: CLOSED (passive diagnostics)");
+        usbStatus.setText("AOA accessory: DETECTED\nManufacturer: " + selectedAccessory.getManufacturer()
+                + "\nModel: " + selectedAccessory.getModel()
+                + "\nVersion: " + selectedAccessory.getVersion()
+                + "\nPermission: " + (granted ? "GRANTED" : "NOT GRANTED")
+                + "\nUSB Host devices: " + deviceCount
+                + "\nUSB stream: CLOSED (passive diagnostics)");
     }
 
     private void exportUsbLog() {
         String log = getSharedPreferences(PREFS, MODE_PRIVATE).getString(LOG_KEY, "");
         if (log.isEmpty()) log = "No USB diagnostic events recorded.";
-        String report = "CarAsistant Standalone USB diagnostics\\n"
-                + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\\n"
-                + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\\n"
-                + "App: " + BuildConfig.VERSION_NAME + "\\n\\n" + log;
+        String report = "CarAsistant Standalone USB diagnostics\n"
+                + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
+                + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                + "App: " + BuildConfig.VERSION_NAME + "\n\n" + log;
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
         send.putExtra(Intent.EXTRA_SUBJECT, "CarAsistant USB diagnostics");
