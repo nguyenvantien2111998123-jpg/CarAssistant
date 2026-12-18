@@ -1,4 +1,4 @@
-name: CarAsistant Standalone — build test APK
+name: CarAsistant Standalone — full AARE projection build
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build-test-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -44,29 +44,40 @@ jobs:
           test -n "$SDKMANAGER"
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/37.0.0" >> "$GITHUB_PATH"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
       - name: Install Android SDK platform
         run: |
           set -euo pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+          "$SDKMANAGER" --install 'platforms;android-37' 'build-tools;37.0.0' 'platform-tools'
       - name: Verify pinned AARE source
         run: |
           set -euo pipefail
           test -f standalone/aare/LICENSE
           test -f standalone/aare/aap/build.gradle.kts
-          git -C standalone/aare rev-parse HEAD
-      - name: Run AARE AAP protocol unit tests
-        if: github.event_name == 'workflow_dispatch' || contains(join(github.event.head_commit.modified, ','), 'standalone/aap-build') || contains(join(github.event.head_commit.added, ','), 'standalone/aap-build') || contains(join(github.event.head_commit.removed, ','), 'standalone/aap-build') || contains(join(github.event.head_commit.modified, ','), 'standalone/aare') || contains(join(github.event.head_commit.added, ','), 'standalone/aare') || contains(join(github.event.head_commit.removed, ','), 'standalone/aare')
-        run: gradle --no-daemon --stacktrace -p standalone/aap-build test
-      - name: Build CarAsistant Standalone debug APK
-        working-directory: standalone
-        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
-      - name: Verify APK and write build identity
+          AARE_SHA="$(git -C standalone/aare rev-parse HEAD)"
+          test "$AARE_SHA" = "56ffb5228e74669c5a6aa51c421969c898c54571"
+          echo "AARE source: $AARE_SHA"
+      - name: Prepare complete AARE app as CarAsistant
         run: |
           set -euo pipefail
-          APK='standalone/app/build/outputs/apk/debug/app-debug.apk'
+          chmod +x standalone/prepare-aare.sh
+          standalone/prepare-aare.sh
+      - name: Run AAP protocol and Android app unit tests
+        working-directory: standalone
+        run: gradle --no-daemon --stacktrace :aap:test :app:testDebugUnitTest
+      - name: Build CarAsistant Standalone projection APK
+        working-directory: standalone
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Verify APK identity and write build metadata
+        run: |
+          set -euo pipefail
+          APK='standalone/aare/app/build/outputs/apk/debug/app-debug.apk'
           test -s "$APK"
+          BADGING="$(aapt dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.carassistant.standalone'"
+          echo "$BADGING" | grep -F "application-label:'CarAsistant Standalone'"
           mkdir -p dist
           cp "$APK" "dist/CarAsistant-Standalone-${GITHUB_SHA::7}.apk"
           sha256sum dist/*.apk > dist/SHA256SUMS.txt
@@ -76,12 +87,15 @@ jobs:
             echo "commit=$GITHUB_SHA"
             echo "run_number=$GITHUB_RUN_NUMBER"
             echo "aare_commit=$(git -C standalone/aare rev-parse HEAD)"
+            echo "application_id=com.carassistant.standalone"
+            echo "version_name=0.4.0"
+            echo "runtime=full AARE AAP phone-side app"
           } > dist/BUILD_INFO.txt
           cat dist/BUILD_INFO.txt
           cat dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: CarAsistant-Standalone-${{ github.run_number }}-${{ github.sha }}
+          name: CarAsistant-Standalone-full-${{ github.run_number }}-${{ github.sha }}
           path: |
             dist/*.apk
             dist/SHA256SUMS.txt
