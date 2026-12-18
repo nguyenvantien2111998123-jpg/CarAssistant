@@ -16,13 +16,35 @@ replacements = {
     'applicationId = "net.prototux.aare"': 'applicationId = "com.carassistant.standalone"',
     'versionCode = 10600': 'versionCode = 400',
     'versionName = "1.6.0"': 'versionName = "0.4.0"',
-    '(providers.gradleProperty("aare.updateCheck").orNull != "false").toString()': 'false',
+    '(providers.gradleProperty("aare.updateCheck").orNull != "false").toString()': '"false"',
 }
 for old, new in replacements.items():
     if old not in s and new not in s:
         raise SystemExit(f"Expected AARE build setting not found: {old}")
     s = s.replace(old, new)
 build.write_text(s)
+
+# Force the app UI to Vietnamese even when the China ROM's system language is Chinese.
+app_class = app / "src/main/java/net/prototux/aare/AareApp.kt"
+source = app_class.read_text()
+if "override fun attachBaseContext" not in source:
+    source = source.replace(
+        "import android.app.Application",
+        "import android.app.Application\\nimport android.content.Context\\nimport android.content.res.Configuration\\nimport java.util.Locale",
+    )
+    source = source.replace(
+        "class AareApp : Application() {",
+        """class AareApp : Application() {
+    override fun attachBaseContext(base: Context) {
+        val locale = Locale("vi")
+        Locale.setDefault(locale)
+        val configuration = Configuration(base.resources.configuration)
+        configuration.setLocale(locale)
+        super.attachBaseContext(base.createConfigurationContext(configuration))
+    }
+""",
+    )
+app_class.write_text(source)
 
 for locale in ("values", "values-vi"):
     strings = app / "src/main/res" / locale / "strings.xml"
