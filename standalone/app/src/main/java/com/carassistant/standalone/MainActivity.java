@@ -89,7 +89,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (!ACTION_USB_PERMISSION.equals(action)) return;
-            boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_ĐÃ CẤP, false);
+            boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
             UsbAccessory accessory = intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY);
             if (accessory != null) selectedAccessory = accessory;
             recordUsbEvent(granted ? "BROADCAST PERMISSION_GRANTED" : "BROADCAST PERMISSION_DENIED");
@@ -158,7 +158,7 @@ public final class MainActivity extends Activity {
         Button startAap = new Button(this);
         startAap.setText("Bắt đầu kiểm tra bắt tay AAP");
         startAap.setAllCaps(false);
-        startAap.setOnClickListener(v -> confirmBắt đầuAap());
+        startAap.setOnClickListener(v -> confirmStartAap());
         root.addView(startAap);
 
         Button trustAap = new Button(this);
@@ -200,8 +200,8 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    @Override protected void onBắt đầu() {
-        super.onBắt đầu();
+    @Override protected void onStart() {
+        super.onStart();
         if (!usbReceiverRegistered) {
             IntentFilter filter = new IntentFilter(ACTION_USB_PERMISSION);
             filter.addAction(UsbManager.ACTION_USB_ACCESSORY_ATTACHED);
@@ -316,7 +316,7 @@ public final class MainActivity extends Activity {
         if (aapStatus != null) aapStatus.setText(AapHandshakeService.status(this));
     }
 
-    private void confirmBắt đầuAap() {
+    private void confirmStartAap() {
         refreshUsbAccessoryStatus();
         if (selectedAccessory == null) {
             usbStatus.setText("Hiện hệ thống chưa cung cấp thiết bị AOA của Android Auto. Hãy kết nối lại USB rồi kiểm tra lần nữa.");
