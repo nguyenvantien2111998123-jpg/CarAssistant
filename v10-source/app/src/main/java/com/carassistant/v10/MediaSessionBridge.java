@@ -13,6 +13,7 @@ import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.service.notification.NotificationListenerService;
@@ -64,7 +65,11 @@ public final class MediaSessionBridge extends NotificationListenerService {
 
     public static void onWynWarningChanged() {
         MediaSessionBridge service = instance;
-        if (service != null) MAIN.post(() -> service.updateMirrorSession(snapshot));
+        final long queuedAt = SystemClock.elapsedRealtime();
+        if (service != null) MAIN.post(() -> {
+            Log.i(TAG, "WYN artwork update dequeuedMs=" + (SystemClock.elapsedRealtime() - queuedAt));
+            service.updateMirrorSession(snapshot);
+        });
     }
 
     public static void onWynDisplaySettingsChanged() {
@@ -758,7 +763,10 @@ public final class MediaSessionBridge extends NotificationListenerService {
                             .putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
                             .putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork);
                 }
+                long metadataStartedAt = SystemClock.elapsedRealtime();
                 session.setMetadata(metadata.build());
+                Log.i(TAG, "WYN artwork metadata published hasPlayer=false elapsedMs="
+                        + (SystemClock.elapsedRealtime() - metadataStartedAt));
                 lastMirrorMetadataKey = metadataKey;
                 retireReplacedMirrorArtwork(previousArtwork);
             }
@@ -789,7 +797,10 @@ public final class MediaSessionBridge extends NotificationListenerService {
                         .putBitmap(MediaMetadata.METADATA_KEY_ART, artwork)
                         .putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork);
             }
+            long metadataStartedAt = SystemClock.elapsedRealtime();
             session.setMetadata(metadata.build());
+            Log.i(TAG, "WYN artwork metadata published hasPlayer=true elapsedMs="
+                    + (SystemClock.elapsedRealtime() - metadataStartedAt));
             lastMirrorMetadataKey = metadataKey;
             retireReplacedMirrorArtwork(previousArtwork);
         }
