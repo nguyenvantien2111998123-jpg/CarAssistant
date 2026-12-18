@@ -24,13 +24,16 @@ for old, new in replacements.items():
     s = s.replace(old, new)
 build.write_text(s)
 
-# Force the app UI to Vietnamese even when the China ROM's system language is Chinese.
+# Force Vietnamese even when the China ROM's system language is Chinese.
 app_class = app / "src/main/java/net/prototux/aare/AareApp.kt"
 source = app_class.read_text()
 if "override fun attachBaseContext" not in source:
     source = source.replace(
         "import android.app.Application",
-        "import android.app.Application\\nimport android.content.Context\\nimport android.content.res.Configuration\\nimport java.util.Locale",
+        """import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
+import java.util.Locale""",
     )
     source = source.replace(
         "class AareApp : Application() {",
@@ -45,6 +48,8 @@ if "override fun attachBaseContext" not in source:
 """,
     )
 app_class.write_text(source)
+if 'Locale("vi")' not in source:
+    raise SystemExit("Vietnamese locale patch was not applied")
 
 for locale in ("values", "values-vi"):
     strings = app / "src/main/res" / locale / "strings.xml"
@@ -65,5 +70,6 @@ for locale in ("values", "values-vi"):
         s = s.replace('What AARE is, the project links, and who helped build it',
                       'CarAsistant Standalone and its open-source AARE foundation')
     strings.write_text(s)
-print("Prepared AARE app as CarAsistant Standalone 0.4.0 (no update-check, Vietnamese branding).")
+
+print("Prepared CarAsistant Standalone 0.4.0 with full AARE runtime and Vietnamese UI.")
 PY
