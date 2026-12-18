@@ -2,11 +2,11 @@
 
 ## Product contract
 
-Target phone: Xiaomi 22081212C, Android 15 / China HyperOS. First receiver: Honda BR-V OEM head unit over USB.
+Target phone: Xiaomi 22081212C, Android 15 / China HyperOS. First receiver: Honda BR-V factory head unit over USB.
 
 The finished app must:
-- Implement the Android Auto phone-side AAP protocol without installing Google's Android Auto app or Google Play Services.
-- Run as an ordinary unrooted Android app: no root, Magisk, LSPosed/Xposed, Shizuku, privileged install, hidden API bypass, system hooks, bootloader changes or integrity spoofing.
+- Implement the Android Auto phone-side AAP protocol without Google's Android Auto app or Google Play Services on the phone.
+- Run as an ordinary unrooted Android app: no root, Magisk, LSPosed/Xposed, Shizuku requirement, privileged install, hidden API bypass, system hooks, bootloader changes or integrity spoofing.
 - Leave Android OS security state and other installed apps untouched.
 - Preserve ordinary local use of banking apps. CarAsistant must not inspect, hook, repackage, overlay, automate or modify banking apps.
 - Project CarAsistant's own driving-oriented UI and supported car-app/media/navigation surfaces. Arbitrary phone-screen mirroring and projection of banking apps are out of scope.
@@ -15,66 +15,58 @@ The finished app must:
 
 ## AARE reuse and licensing
 
-The project owner approved GPL-3.0-or-later integration on 2026-12-15. AARE is pinned as a Git submodule at `56ffb5228e74669c5a6aa51c421969c898c54571`. The isolated `:aap` build compiles the upstream pure-JVM AAP sources and protocol tests. The Android app/USB adapters are Java and use AAP public APIs. Preserve upstream copyright, license and NOTICE files. CarAsistant Standalone is distributed under GPL-3.0-or-later.
+The project owner approved GPL-3.0-or-later integration on 2026-12-15. AARE is pinned as a Git submodule at 56ffb5228e74669c5a6aa51c421969c898c54571. The full upstream :app and :aap modules are now the Standalone runtime; the previous minimal app and USB probe are retained only as historical diagnostics and are not included in the Gradle build. Preserve upstream copyright, license and NOTICE files.
 
-Do not extract, embed, redistribute or bypass Google/OEM private credentials. The phone generates its own self-signed identity, protected at rest by Android Keystore. Receiver certificates are pinned only after explicit user confirmation. A factory head unit may reject a self-signed client certificate; that is a compatibility gate, not something to bypass.
+The preparation script applies a reproducible branding/build-metadata patch at CI time. It does not modify AAP protocol logic. No Xposed module or desktop head-unit module is included in the Standalone Gradle build.
 
-## Current implementation status — build 0.3.4
+## Current implementation status — integration milestone 0.4.0
 
-Completed in source:
-1. Pinned AARE source and isolated pure-JVM AAP module.
-2. AAP protocol unit tests pass in GitHub Actions.
-3. Explicit-open USB AOA transport adapter with descriptor ownership and idempotent close.
-4. User-started foreground AAP handshake probe.
-5. Local phone identity with AES-GCM encryption under an Android Keystore key.
-6. Receiver certificate pin storage and explicit fingerprint confirmation.
-7. In-app USB/AAP diagnostic export.
+Integrated from AARE source:
+1. Complete phone-side AAP protocol and TLS stack.
+2. USB AOA transport, receiver trust flow and reconnect lifecycle.
+3. Negotiated display configuration, H.264 video projection and flow control.
+4. Car UI/dashboard, touch/key/rotary input.
+5. Real MediaSession/media browser, audio capture path and supported navigation/car-app surfaces.
+6. Vietnamese locale inherited from AARE and CarAsistant Standalone app branding.
 
-Not yet completed or validated:
-- No AAP video/audio/input channels are opened by the probe.
-- No CarAsistant UI is projected to the head unit yet.
-- No real Xiaomi/BR-V handshake has been confirmed.
-- No long-session, reconnect or HyperOS background validation has been performed.
+Not yet validated on the user's hardware:
+- Whether Honda BR-V accepts the locally generated phone identity or requires an official Android Auto certificate.
+- Whether the BR-V enumerates as a supported AOA accessory and completes AAP/TLS.
+- Real H.264 video, touch, steering keys and audio on this exact head unit.
+- HyperOS background survival, USB reconnect and long-session stability.
+- Banking-app behavior on this exact China ROM after ordinary app installation.
 
-## AARE reference architecture
+## Standard, no-root operation
 
-1. `:aap`: pure JVM protocol core — framing/reassembly, TLS session, service discovery, control/channel lifecycle, protobuf messages and protocol tests.
-2. `:transport-usb`: Android USB accessory discovery, permission, open/close, stream I/O, attach/detach and reconnect lifecycle.
-3. `:projection`: virtual display/video encoder, flow control, touch/key/rotary input and display configuration.
-4. `:media`: MediaSession observation/control and media browser integration using public Android APIs.
-5. `:car-ui`: CarAsistant launcher/dashboard and supported driving UI.
-6. `:diagnostics`: redacted, exportable USB/AAP/receiver diagnostics.
-7. `:app`: setup, permissions, foreground connection service and module composition.
-
-## Gated next milestones
-
-1. **Receiver handshake:** install build 0.3.4 on Xiaomi, connect to BR-V, start the AAP handshake probe, capture USB/AAP diagnostics. Confirm whether the receiver accepts the locally generated phone certificate.
-2. **Service discovery/channels:** implement only receiver-advertised channels required for projection; keep negotiation version-aware.
-3. **Projection video:** head-unit display negotiation, H.264 encoder and video channel with flow control.
-4. **Input/audio:** touch/key/rotary input and audio channels, each separately testable.
-5. **CarAsistant UI:** project the app's own dashboard and supported surfaces; do not mirror arbitrary protected phone apps.
-6. **Media/navigation:** public MediaSession integration and supported navigation surfaces.
-7. **Reliability:** USB detach/reattach, HyperOS background behavior, reconnect and extended real-car sessions.
-8. **Regression:** verify banking apps remain unmodified and usable on the phone, subject to each bank's and ROM's own policies.
-
-## Banking-app and device-integrity boundary
-
-- No root or privileged access is required by the product contract.
-- No changes to bootloader, Verified Boot, SELinux, Play Integrity, package signatures or banking-app configuration.
-- Banking apps remain installed and usable normally on the phone; the app does not touch them.
-- The app will not project protected banking screens to the car.
-- Do not promise every bank app will work on every ROM. The bank and device vendor control their own compatibility checks, and a China ROM may have independent Google-services limitations.
+The intended path uses AARE's ordinary Android app mode: AAP over USB, app-owned car UI and Android's normal permissions. Do not install/start Shizuku, grant root, install a privileged module, enable LSPosed, use hidden API bypass, change Verified Boot, or spoof device integrity. For car audio, use the normal Android screen-capture consent path where supported; otherwise audio may use the car's Bluetooth route. Optional upstream privileged features are not part of the required test path.
 
 ## Receiver compatibility risks
 
+- USB accessory enumeration, USB permission, an open byte stream, TLS, AAP service discovery and video projection are separate milestones.
 - A shared USB port marked Android Auto/CarPlay does not mean CarPlay protocol is supported by AAP. This project targets Android Auto Projection Protocol, not Apple's separate CarPlay protocol.
 - AARE reports mixed real-car compatibility; factory head units may require a specific phone certificate or vendor behavior.
-- Do not assume Honda BR-V accepts a self-signed certificate or behaves like another Honda model.
-- AOA accessory enumeration, USB permission and an open USB stream are separate milestones; none alone proves AAP handshake or projection.
+- Do not assume Honda BR-V accepts a self-signed client certificate or behaves like another Honda model.
+- Do not extract, embed, redistribute or bypass private Google/OEM credentials. Use the explicit certificate trust flow and report receiver rejection honestly.
+
+## Remaining CarAsistant-specific work
+
+1. Establish the baseline AARE projection on the exact Xiaomi/BR-V combination.
+2. Set a CarAsistant dashboard preset matching the requested 3/7 split while retaining the upstream editable layout system.
+3. Add CarAsistant media/voice behavior using real phone MediaSession data and existing AARE media routing; do not create competing sessions or silent-media fallbacks.
+4. Add WYN only after base projection is stable; keep WYN optional and isolated from USB/AAP connection lifecycle.
+5. Add a receiver-specific compatibility profile only from logs collected on the real BR-V.
+6. Run reconnect, HyperOS background and 30–60 minute stability tests.
+
+## Banking-app and device-integrity boundary
+
+- No root, privileged install, bootloader modification, Verified Boot changes, Play Integrity spoofing, package/signature changes, hidden API bypass, app hooks or overlays.
+- Banking apps remain ordinary apps on the phone and are not touched by CarAsistant.
+- CarAsistant will not project protected banking screens to the head unit.
+- Do not promise every bank app will work on every ROM. The bank and device vendor control their own compatibility checks.
 
 ## Non-regression boundaries
 
-- Do not modify existing `v10-source/` Android Auto/LSPosed project.
+- Do not modify existing v10-source/ Android Auto/LSPosed project.
 - Keep Standalone independent and unrooted.
 - No banking-app inspection, hooks, overlays, repackaging or automation.
 - No Google/OEM private-key extraction or redistribution.
