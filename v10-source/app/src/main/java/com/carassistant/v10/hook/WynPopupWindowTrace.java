@@ -182,7 +182,7 @@ public final class WynPopupWindowTrace {
             long now = SystemClock.elapsedRealtime();
             if (view.getVisibility() == View.VISIBLE && view.isShown()
                     && view.getWidth() >= 80 && view.getHeight() >= 120
-                    && !captureInFlight && now - lastRequest >= 600L) {
+                    && !captureInFlight && now - lastRequest >= 300L) {
                 lastRequest = now;
                 captureInFlight = true;
                 try {
@@ -192,7 +192,7 @@ public final class WynPopupWindowTrace {
                     Log.w(TAG, "Popup capture request failed", error);
                 }
             }
-            MAIN.postDelayed(this, 600L);
+            MAIN.postDelayed(this, 300L);
         }
     }
 
@@ -270,7 +270,7 @@ public final class WynPopupWindowTrace {
             long now = SystemClock.elapsedRealtime();
             // Flutter popup surfaces may animate. Limit MediaSession artwork updates
             // to at most one per second so Gearhead keeps the media card stable.
-            if (loop.lastPublishedAt > 0L && now - loop.lastPublishedAt < 1000L) return;
+            if (loop.lastPublishedAt > 0L && now - loop.lastPublishedAt < 500L) return;
             loop.lastHash=hash;
             loop.lastPublishedAt=now;
             byte[] png = encodeTransparentPng(bitmap);
@@ -281,9 +281,11 @@ public final class WynPopupWindowTrace {
             intent.setComponent(new ComponentName("com.carassistant.v10","com.carassistant.v10.WynWarningReceiver"));
             intent.setPackage("com.carassistant.v10");
             intent.putExtra("png",png);
+            intent.putExtra("capturedAtElapsed", SystemClock.elapsedRealtime());
             app.sendBroadcast(intent);
             Log.i(TAG,"WARNING_FRAME_SENT source="+source+" size="+bitmap.getWidth()+"x"+bitmap.getHeight()
-                    +" bytes="+png.length+" format=PNG_ALPHA");
+                    +" bytes="+png.length+" format=PNG_ALPHA elapsedMs="
+                    +(SystemClock.elapsedRealtime()-now));
         } catch(Throwable error) { Log.w(TAG,"Could not publish popup frame",error); }
         finally {
             loop.captureInFlight = false;
