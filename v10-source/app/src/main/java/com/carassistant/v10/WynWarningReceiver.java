@@ -18,6 +18,8 @@ public final class WynWarningReceiver extends BroadcastReceiver {
         if (intent == null || !ACTION.equals(intent.getAction())) return;
         // Accept only the new transparent PNG emitted by the verified WYN overlay
         // capture hook. Legacy JPEG/screen-crop senders are intentionally rejected.
+        long receiveStartedAt = android.os.SystemClock.elapsedRealtime();
+        long capturedAt = intent.getLongExtra("capturedAtElapsed", 0L);
         byte[] frame = intent.getByteArrayExtra("png");
         if (frame == null || frame.length == 0 || frame.length > 1024 * 1024) {
             Log.w(TAG, "Rejected missing, legacy, empty or oversized WYN popup PNG");
@@ -40,7 +42,9 @@ public final class WynWarningReceiver extends BroadcastReceiver {
         GeminiCommandLogCapture.saveWynPopupSnapshot(bitmap);
         WynWarningStore.setWarning(bitmap);
         Log.i(TAG, "WYN_WARNING_UPDATED size=" + bitmap.getWidth() + "x" + bitmap.getHeight()
-                + " bytes=" + frame.length + " alpha=" + bitmap.hasAlpha());
+                + " bytes=" + frame.length + " alpha=" + bitmap.hasAlpha()
+                + " captureToReceiveMs=" + (capturedAt > 0L ? receiveStartedAt - capturedAt : -1L)
+                + " receiveToStoreMs=" + (android.os.SystemClock.elapsedRealtime() - receiveStartedAt));
         bitmap.recycle();
     }
 }
