@@ -1263,7 +1263,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
                     }
                     @Override public void onPlaybackStateChanged(PlaybackState state) {
                         publish(selectedController);
-                        if (selectedController == activeController) saveCurrentCheckpoint();
+                        if (selectedController == activeController) requestCheckpointSave();
                         MediaAutoRestoreService.notifyMediaSessionsChanged();
                     }
                     @Override public void onSessionDestroyed() {
