@@ -181,7 +181,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
         if (!CHECKPOINT_SAVE_QUEUED.compareAndSet(false, true)) return;
         CHECKPOINT_EXECUTOR.execute(() -> {
             try {
-                requestCheckpointSave();
+                saveCurrentCheckpoint();
             } finally {
                 CHECKPOINT_SAVE_QUEUED.set(false);
             }
@@ -937,7 +937,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
             }
             MAIN.removeCallbacks(checkpointTask);
             MAIN.removeCallbacks(activeSessionRefreshTask);
-            saveCurrentCheckpoint();
+            requestCheckpointSave();
             MAIN.postDelayed(checkpointTask, CHECKPOINT_INTERVAL_MS);
             MAIN.postDelayed(activeSessionRefreshTask, 5000L);
             Log.i(TAG, "Notification access connected; durable media checkpoint scheduled every 5 seconds");
@@ -960,7 +960,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
         sessionsListener = null;
         // Keep our own MediaSession alive across NotificationListener rebinds. Releasing it
         // here creates a window where Gearhead falls back to the source app's generic card.
-        saveCurrentCheckpoint();
+        requestCheckpointSave();
         clearActiveController();
         updateMirrorSession(Snapshot.empty());
         super.onListenerDisconnected();
