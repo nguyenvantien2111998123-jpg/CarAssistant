@@ -22,6 +22,9 @@ import android.util.Log;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Reads the active phone media session so the CarAsistant dashboard can mirror
@@ -59,6 +62,13 @@ public final class MediaSessionBridge extends NotificationListenerService {
             "com.carassistant.v10.MEDIA_VOICE_ASSISTANT";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final CopyOnWriteArrayList<Listener> LISTENERS = new CopyOnWriteArrayList<>();
+    // Durable checkpoint I/O must never block the main thread used by AA/media callbacks.
+    private static final ExecutorService CHECKPOINT_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "CarAsistant-MediaCheckpoint");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final AtomicBoolean CHECKPOINT_SAVE_QUEUED = new AtomicBoolean(false);
 
     private static volatile Snapshot snapshot = Snapshot.empty();
     private static volatile MediaSessionBridge instance;
@@ -107,7 +117,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
     private MediaController.Callback controllerCallback;
     private final Runnable checkpointTask = new Runnable() {
         @Override public void run() {
-            saveCurrentCheckpoint();
+            requestCheckpointSave();
             if (manager != null) MAIN.postDelayed(this, CHECKPOINT_INTERVAL_MS);
         }
     };
@@ -164,6 +174,18 @@ public final class MediaSessionBridge extends NotificationListenerService {
 
     public static Snapshot getSnapshot() {
         return snapshot;
+    }
+
+    /** Coalesce checkpoint requests and perform synchronous preference I/O off the main thread. */
+    private void requestCheckpointSave() {
+        if (!CHECKPOINT_SAVE_QUEUED.compareAndSet(false, true)) return;
+        CHECKPOINT_EXECUTOR.execute(() -> {
+            try {
+                saveCurrentCheckpoint();
+            } finally {
+                CHECKPOINT_SAVE_QUEUED.set(false);
+            }
+        });
     }
 
     /**
@@ -915,7 +937,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
             }
             MAIN.removeCallbacks(checkpointTask);
             MAIN.removeCallbacks(activeSessionRefreshTask);
-            saveCurrentCheckpoint();
+            requestCheckpointSave();
             MAIN.postDelayed(checkpointTask, CHECKPOINT_INTERVAL_MS);
             MAIN.postDelayed(activeSessionRefreshTask, 5000L);
             Log.i(TAG, "Notification access connected; durable media checkpoint scheduled every 5 seconds");
@@ -938,7 +960,7 @@ public final class MediaSessionBridge extends NotificationListenerService {
         sessionsListener = null;
         // Keep our own MediaSession alive across NotificationListener rebinds. Releasing it
         // here creates a window where Gearhead falls back to the source app's generic card.
-        saveCurrentCheckpoint();
+        requestCheckpointSave();
         clearActiveController();
         updateMirrorSession(Snapshot.empty());
         super.onListenerDisconnected();
@@ -1236,12 +1258,12 @@ public final class MediaSessionBridge extends NotificationListenerService {
                 controllerCallback = new MediaController.Callback() {
                     @Override public void onMetadataChanged(MediaMetadata metadata) {
                         publish(selectedController);
-                        if (selectedController == activeController) saveCurrentCheckpoint();
+                        if (selectedController == activeController) requestCheckpointSave();
                         MediaAutoRestoreService.notifyMediaSessionsChanged();
                     }
                     @Override public void onPlaybackStateChanged(PlaybackState state) {
                         publish(selectedController);
-                        if (selectedController == activeController) saveCurrentCheckpoint();
+                        if (selectedController == activeController) requestCheckpointSave();
                         MediaAutoRestoreService.notifyMediaSessionsChanged();
                     }
                     @Override public void onSessionDestroyed() {
