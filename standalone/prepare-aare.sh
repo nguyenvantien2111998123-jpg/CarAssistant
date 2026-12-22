@@ -14,8 +14,8 @@ build = app / "build.gradle.kts"
 s = build.read_text()
 replacements = {
     'applicationId = "net.prototux.aare"': 'applicationId = "com.carassistant.standalone"',
-    'versionCode = 10600': 'versionCode = 400',
-    'versionName = "1.6.0"': 'versionName = "0.4.0"',
+    'versionCode = 10600': 'versionCode = 401',
+    'versionName = "1.6.0"': 'versionName = "0.4.1"',
     '(providers.gradleProperty("aare.updateCheck").orNull != "false").toString()': '"false"',
 }
 for old, new in replacements.items():
@@ -71,5 +71,5 @@ for locale in ("values", "values-vi"):
                       'CarAsistant Standalone and its open-source AARE foundation')
     strings.write_text(s)
 
-print("Prepared CarAsistant Standalone 0.4.0 with full AARE runtime and Vietnamese UI.")
+print("Prepared CarAsistant Standalone 0.4.1 with full AARE runtime and Vietnamese UI.")
 PY
