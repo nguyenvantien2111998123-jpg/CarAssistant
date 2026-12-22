@@ -14,8 +14,8 @@ build = app / "build.gradle.kts"
 s = build.read_text()
 replacements = {
     'applicationId = "net.prototux.aare"': 'applicationId = "com.carassistant.standalone"',
-    'versionCode = 10600': 'versionCode = 402',
-    'versionName = "1.6.0"': 'versionName = "0.4.2"',
+    'versionCode = 10600': 'versionCode = 403',
+    'versionName = "1.6.0"': 'versionName = "0.4.3"',
     '(providers.gradleProperty("aare.updateCheck").orNull != "false").toString()': '"false"',
 }
 for old, new in replacements.items():
@@ -180,6 +180,63 @@ if 'Shizuku.requestPermission' in a or 'Root.ask(ctx)' in a:
     raise SystemExit("No-elevation audio UI still contains an elevation request")
 audio_screen.write_text(a)
 
-print("Prepared CarAsistant Standalone 0.4.2: Vietnamese UI, no root/Shizuku probes or permission requests.")
+
+# Safe first launch on Android 15 / HyperOS: show the phone UI before starting
+# foreground services, wireless discovery or screen-capture consent.
+main_activity = app / "src/main/java/net/prototux/aare/ui/MainActivity.kt"
+ui = main_activity.read_text()
+ui = ui.replace(
+    '''        if (savedInstanceState == null)
+            net.prototux.aare.audio.CaptureConsentActivity.takeBackIfSilent(this, ProjectionService.state.value.audioCapture, "AARE opened")
+''',
+    ''
+)
+ui = ui.replace(
+    '''    LaunchedEffect(Unit) { ProjectionService.startIdleIfEnabled(ctx); ProjectionService.probeUsb(ctx); ProjectionService.probeWireless(ctx); CertificateUpdates.refresh(ctx) }
+''',
+    '''    // CarAsistant safe-start: do not start a foreground service or request capture consent
+    // while composing the first screen. USB attach and explicit user actions start projection.
+'''
+)
+if "CaptureConsentActivity.takeBackIfSilent(this" in ui:
+    raise SystemExit("Automatic screen-capture consent launch remains")
+if "ProjectionService.probeWireless(ctx)" in ui or "ProjectionService.probeUsb(ctx)" in ui:
+    raise SystemExit("Automatic projection probing remains on Home startup")
+main_activity.write_text(ui)
+
+# No Shizuku provider is registered in the no-elevation APK.
+manifest = app / "src/main/AndroidManifest.xml"
+m = manifest.read_text()
+provider = '''        <!-- Shizuku (adb rights without root): car audio including navigation voice. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+'''
+if provider not in m:
+    raise SystemExit("Shizuku provider block not found")
+m = m.replace(provider, "")
+manifest.write_text(m)
+
+# Do not start wireless discovery automatically on a fresh install.
+settings_file = app / "src/main/java/net/prototux/aare/Settings.kt"
+st = settings_file.read_text()
+st = st.replace('get() = prefs.getBoolean(WIRELESS_KEY, true)', 'get() = prefs.getBoolean(WIRELESS_KEY, false)')
+settings_file.write_text(st)
+
+# Disable upstream update network calls in this sideloaded build.
+gradle_file = app / "build.gradle.kts"
+g = gradle_file.read_text()
+old = 'buildConfigField("boolean", "UPDATE_CHECK", (providers.gradleProperty("aare.updateCheck").orNull != "false").toString())'
+if old not in g:
+    raise SystemExit("Update-check buildConfig declaration not found")
+g = g.replace(old, 'buildConfigField("boolean", "UPDATE_CHECK", "false")')
+gradle_file.write_text(g)
+
+print("Prepared CarAsistant Standalone 0.4.3: safe first launch, no automatic service/capture startup, no Shizuku provider.")
+
 
 PY
