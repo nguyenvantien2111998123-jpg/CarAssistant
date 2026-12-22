@@ -71,5 +71,54 @@ for locale in ("values", "values-vi"):
                       'CarAsistant Standalone and its open-source AARE foundation')
     strings.write_text(s)
 
+
+# CarAsistant does not download or auto-update extracted Google phone private keys.
+main_activity = app / "src/main/java/net/prototux/aare/ui/MainActivity.kt"
+ui = main_activity.read_text()
+ui = ui.replace(
+    '.clickable { ctx.startService(Intent(ctx, ProjectionService::class.java).setAction(ProjectionService.ACTION_DOWNLOAD_CERT)) }',
+    ''
+)
+start = ui.find('            TextButton(enabled = !downloading, onClick = {')
+end_marker = '            }) { Text(stringResource(if (downloading) R.string.cert_action_downloading else R.string.cert_action_download)) }'
+if start < 0 or end_marker not in ui[start:]:
+    raise SystemExit("Could not locate AARE certificate-download button; refusing an unsafe partial patch")
+end = ui.index(end_marker, start) + len(end_marker)
+ui = ui[:start] + '            Text("CarAsistant khong tai hoac trich xuat khoa rieng Google/OEM.")' + ui[end:]
+toggle = '''        Toggle(stringResource(R.string.cert_auto_update_title), stringResource(R.string.cert_auto_update_subtitle), autoUpdate) {
+            autoUpdate = it; settings.certAutoUpdate = it; CertificateUpdates.refresh(ctx)
+        }'''
+if toggle not in ui:
+    raise SystemExit("Could not locate AARE automatic certificate-update toggle")
+ui = ui.replace(toggle, '        Text("Tu dong cap nhat chung chi Google da tat trong ban CarAsistant.")')
+ui = ui.replace(
+    '/** The Google-issued certificate expires soon or has expired (see CertificateUpdates): tap to download a newer one. */',
+    '/** Certificate-expiry notice only. CarAsistant does not download third-party phone private keys. */'
+)
+main_activity.write_text(ui)
+
+projection_service = app / "src/main/java/net/prototux/aare/service/ProjectionService.kt"
+service = projection_service.read_text()
+download_action = '''        if (retry) {
+            val download = PendingIntent.getService(this, CERT_DOWNLOAD_NOTIFICATION_ID,
+                Intent(this, ProjectionService::class.java).setAction(ACTION_DOWNLOAD_CERT),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            builder.addAction(Notification.Action.Builder(null, getString(R.string.notif_action_download_cert), download).build())
+        }
+'''
+if download_action not in service:
+    raise SystemExit("Could not locate AARE notification certificate-download action")
+service = service.replace(download_action, '')
+projection_service.write_text(service)
+
+app_class = app / "src/main/java/net/prototux/aare/AareApp.kt"
+source = app_class.read_text()
+if "Settings(this).certAutoUpdate = false" not in source:
+    source = source.replace(
+        "Settings(this).settleDefaults()",
+        "Settings(this).settleDefaults()\n        Settings(this).certAutoUpdate = false"
+    )
+app_class.write_text(source)
+
 print("Prepared CarAsistant Standalone 0.4.1 with full AARE runtime and Vietnamese UI.")
 PY
