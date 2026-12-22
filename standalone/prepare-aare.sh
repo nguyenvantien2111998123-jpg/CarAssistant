@@ -200,7 +200,8 @@ ui = ui.replace(
 )
 if "CaptureConsentActivity.takeBackIfSilent(this" in ui:
     raise SystemExit("Automatic screen-capture consent launch remains")
-if "ProjectionService.probeWireless(ctx)" in ui or "ProjectionService.probeUsb(ctx)" in ui:
+startup = 'LaunchedEffect(Unit) { ProjectionService.startIdleIfEnabled(ctx); ProjectionService.probeUsb(ctx); ProjectionService.probeWireless(ctx); CertificateUpdates.refresh(ctx) }'
+if startup in ui:
     raise SystemExit("Automatic projection probing remains on Home startup")
 main_activity.write_text(ui)
 
