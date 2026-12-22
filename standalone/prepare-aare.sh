@@ -126,9 +126,9 @@ app_class.write_text(source)
 # stay unavailable and the car-audio path falls back to Android playback capture.
 privileged = app / "src/main/java/net/prototux/aare/privileged/Privileged.kt"
 p = privileged.read_text()
-p = p.replace('import android.content.pm.PackageManager\\n', '')
-p = p.replace('import net.prototux.aare.root.Root\\n', '')
-p = p.replace('import rikka.shizuku.Shizuku\\n', '')
+p = p.replace('import android.content.pm.PackageManager\n', '')
+p = p.replace('import net.prototux.aare.root.Root\n', '')
+p = p.replace('import rikka.shizuku.Shizuku\n', '')
 p = p.replace('''        running = { Shizuku.pingBinder() && !Shizuku.isPreV11() },
         allows = { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED },
         rootAllowed = Root.allowed(context),
@@ -139,14 +139,14 @@ p = p.replace('''        running = { Shizuku.pingBinder() && !Shizuku.isPreV11()
 # Remove Shizuku binder listener state and make watch a no-op refresh.
 start = p.find('    // --- watching: Shizuku')
 if start >= 0:
-    end = p.find('    /**\\n     * Keeps [state] current', start)
+    end = p.find('    /**\n     * Keeps [state] current', start)
     if end < 0:
         raise SystemExit("Could not locate privileged watcher documentation")
     p = p[:start] + p[end:]
 start = p.find('    fun watch(context: Context): AutoCloseable {')
 if start < 0:
     raise SystemExit("Could not locate Privileged.watch")
-end = p.rfind('\\n}')
+end = p.rfind('\n}')
 if end < start:
     raise SystemExit("Could not locate end of Privileged class")
 p = p[:start] + '''    fun watch(context: Context): AutoCloseable {
@@ -161,7 +161,7 @@ privileged.write_text(p)
 # Hide privileged audio choices and make the normal Android playback-capture path explicit.
 audio_screen = app / "src/main/java/net/prototux/aare/ui/AudioScreen.kt"
 a = audio_screen.read_text()
-a = a.replace('import rikka.shizuku.Shizuku\\n', '')
+a = a.replace('import rikka.shizuku.Shizuku\n', '')
 a = a.replace('''    val shown = report.methods.filter { it.method != CaptureMethod.AUDIO_POLICY || setup.privileged }''',
 '''    val shown = report.methods.filter { it.method == CaptureMethod.PLAYBACK_CAPTURE ||
         (it.method == CaptureMethod.AUDIO_POLICY && setup.privileged) }''')
