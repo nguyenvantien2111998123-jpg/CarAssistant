@@ -14,8 +14,8 @@ build = app / "build.gradle.kts"
 s = build.read_text()
 replacements = {
     'applicationId = "net.prototux.aare"': 'applicationId = "com.carassistant.standalone"',
-    'versionCode = 10600': 'versionCode = 401',
-    'versionName = "1.6.0"': 'versionName = "0.4.1"',
+    'versionCode = 10600': 'versionCode = 402',
+    'versionName = "1.6.0"': 'versionName = "0.4.2"',
     '(providers.gradleProperty("aare.updateCheck").orNull != "false").toString()': '"false"',
 }
 for old, new in replacements.items():
@@ -84,13 +84,13 @@ end_marker = '            }) { Text(stringResource(if (downloading) R.string.cer
 if start < 0 or end_marker not in ui[start:]:
     raise SystemExit("Could not locate AARE certificate-download button; refusing an unsafe partial patch")
 end = ui.index(end_marker, start) + len(end_marker)
-ui = ui[:start] + '            Text("CarAsistant khong tai hoac trich xuat khoa rieng Google/OEM.")' + ui[end:]
+ui = ui[:start] + '            Text("CarAsistant không tải hoặc trích xuất khóa riêng Google/OEM.")' + ui[end:]
 toggle = '''        Toggle(stringResource(R.string.cert_auto_update_title), stringResource(R.string.cert_auto_update_subtitle), autoUpdate) {
             autoUpdate = it; settings.certAutoUpdate = it; CertificateUpdates.refresh(ctx)
         }'''
 if toggle not in ui:
     raise SystemExit("Could not locate AARE automatic certificate-update toggle")
-ui = ui.replace(toggle, '        Text("Tu dong cap nhat chung chi Google da tat trong ban CarAsistant.")')
+ui = ui.replace(toggle, '        Text("Tự động cập nhật chứng chỉ Google đã tắt trong bản CarAsistant.")')
 ui = ui.replace(
     '/** The Google-issued certificate expires soon or has expired (see CertificateUpdates): tap to download a newer one. */',
     '/** Certificate-expiry notice only. CarAsistant does not download third-party phone private keys. */'
@@ -120,5 +120,66 @@ if "Settings(this).certAutoUpdate = false" not in source:
     )
 app_class.write_text(source)
 
-print("Prepared CarAsistant Standalone 0.4.1 with full AARE runtime and Vietnamese UI.")
+
+# No-elevation build: do not probe, bind, request or invoke Shizuku/root.
+# AARE remains the full projection runtime; features requiring a privileged helper
+# stay unavailable and the car-audio path falls back to Android playback capture.
+privileged = app / "src/main/java/net/prototux/aare/privileged/Privileged.kt"
+p = privileged.read_text()
+p = p.replace('import android.content.pm.PackageManager\\n', '')
+p = p.replace('import net.prototux.aare.root.Root\\n', '')
+p = p.replace('import rikka.shizuku.Shizuku\\n', '')
+p = p.replace('''        running = { Shizuku.pingBinder() && !Shizuku.isPreV11() },
+        allows = { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED },
+        rootAllowed = Root.allowed(context),
+        rootFound = Root.found(),''', '''        running = { false },
+        allows = { false },
+        rootAllowed = false,
+        rootFound = false,''')
+# Remove Shizuku binder listener state and make watch a no-op refresh.
+start = p.find('    // --- watching: Shizuku')
+if start >= 0:
+    end = p.find('    /**\\n     * Keeps [state] current', start)
+    if end < 0:
+        raise SystemExit("Could not locate privileged watcher documentation")
+    p = p[:start] + p[end:]
+start = p.find('    fun watch(context: Context): AutoCloseable {')
+if start < 0:
+    raise SystemExit("Could not locate Privileged.watch")
+end = p.rfind('\\n}')
+if end < start:
+    raise SystemExit("Could not locate end of Privileged class")
+p = p[:start] + '''    fun watch(context: Context): AutoCloseable {
+        refresh(context.applicationContext)
+        return AutoCloseable { }
+    }
+''' + p[end:]
+if 'Shizuku.pingBinder()' in p or 'Root.allowed(context)' in p or 'Shizuku.addBinderReceivedListener' in p:
+    raise SystemExit("No-elevation patch left a privileged probe behind")
+privileged.write_text(p)
+
+# Hide privileged audio choices and make the normal Android playback-capture path explicit.
+audio_screen = app / "src/main/java/net/prototux/aare/ui/AudioScreen.kt"
+a = audio_screen.read_text()
+a = a.replace('import rikka.shizuku.Shizuku\\n', '')
+a = a.replace('''    val shown = report.methods.filter { it.method != CaptureMethod.AUDIO_POLICY || setup.privileged }''',
+'''    val shown = report.methods.filter { it.method == CaptureMethod.PLAYBACK_CAPTURE ||
+        (it.method == CaptureMethod.AUDIO_POLICY && setup.privileged) }''')
+a = a.replace('''        allowRoot = { Root.ask(ctx) { recheck() } },
+        openShizuku = { ctx.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)?.let { ctx.startSafely(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } },
+        allowShizuku = { runCatching { Shizuku.requestPermission(SHIZUKU_REQUEST) } },''',
+'''        allowRoot = { },
+        openShizuku = { },
+        allowShizuku = { },''')
+a = a.replace('''        Section(stringResource(R.string.audio_how_title)) {
+            Row(verticalAlignment = Alignment.Top) {''',
+'''        Section(stringResource(R.string.audio_how_title)) {
+            Text("Bản này không sử dụng root hoặc Shizuku. Âm thanh dùng quyền thu âm thanh phát lại của Android; một số ứng dụng có thể không cho phép thu.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.Top) {''')
+if 'Shizuku.requestPermission' in a or 'Root.ask(ctx)' in a:
+    raise SystemExit("No-elevation audio UI still contains an elevation request")
+audio_screen.write_text(a)
+
+print("Prepared CarAsistant Standalone 0.4.2: Vietnamese UI, no root/Shizuku probes or permission requests.")
+
 PY
