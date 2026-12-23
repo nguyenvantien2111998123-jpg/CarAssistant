@@ -27,6 +27,7 @@ public final class VoiceCommandRouter {
 
     private final VoiceCommandParser parser = new VoiceCommandParser();
     private final Host host;
+    private final CarAssistantTools tools;
     private final boolean phoneMode;
 
     public VoiceCommandRouter(Host host) {
@@ -36,6 +37,7 @@ public final class VoiceCommandRouter {
     public VoiceCommandRouter(Host host, boolean phoneMode) {
         if (host == null) throw new IllegalArgumentException("host must not be null");
         this.host = host;
+        this.tools = new CarAssistantTools(host);
         this.phoneMode = phoneMode;
     }
 
@@ -76,6 +78,18 @@ public final class VoiceCommandRouter {
                 return openCategory(command, "video", "Đang mở ứng dụng video");
             case OPEN_TV:
                 return openCategory(command, "tv", "Đang mở ứng dụng TV");
+            case MEDIA_TOGGLE:
+                return fromTool("media_toggle");
+            case MEDIA_NEXT:
+                return fromTool("media_next");
+            case MEDIA_PREVIOUS:
+                return fromTool("media_previous");
+            case MEDIA_SEEK_FORWARD:
+                return fromTool("media_seek_forward");
+            case MEDIA_SEEK_BACKWARD:
+                return fromTool("media_seek_backward");
+            case MEDIA_STATUS:
+                return fromTool("media_status");
             case SHOW_APPS:
                 host.showAppPicker();
                 return new Result(true, "Đây là danh sách ứng dụng.", false);
@@ -96,6 +110,14 @@ public final class VoiceCommandRouter {
                         "Tôi chưa hiểu lệnh đó. Bạn có thể nói dẫn đường đến một địa điểm, tìm địa điểm gần đây, mở nhạc, mở video, mở kênh TV hoặc mở một ứng dụng.",
                         false);
         }
+    }
+
+    /** Exposes the same typed tool catalogue to local or future AI assistants. */
+    public CarAssistantTools getTools() { return tools; }
+
+    private Result fromTool(String name) {
+        CarAssistantTools.Result result = tools.execute(name, new org.json.JSONObject());
+        return new Result(result.success, result.message, false);
     }
 
     private Result openCategory(VoiceCommandParser.Command command, String category, String prefix) {
