@@ -20,6 +20,7 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import java.util.List;
+import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -809,8 +810,12 @@ public final class MediaSessionBridge extends NotificationListenerService {
         int overlay = getWynMediaOverlayPercent();
         int x = getWynMediaOverlayXPercent();
         int y = getWynMediaOverlayYPercent();
+        // WYN can redraw/reuse the same Bitmap instance for successive warnings.
+        // Object identity alone therefore misses in-place pixel changes and leaves
+        // Android Auto showing the previous artwork. Include a content signature.
+        int warningContent = bitmapContentSignature(warning);
         String key = System.identityHashCode(media) + "|" + System.identityHashCode(warning)
-                + "|" + overlay + "|" + x + "|" + y;
+                + "|" + warningContent + "|" + overlay + "|" + x + "|" + y;
         if (key.equals(lastMirrorArtworkKey)) return lastMirrorArtwork;
         Bitmap composed = WynWarningStore.composeMediaArtwork(media, overlay, x, y);
         Bitmap replacement = safeMirrorArtwork(composed);
@@ -822,6 +827,27 @@ public final class MediaSessionBridge extends NotificationListenerService {
         lastMirrorArtwork = replacement;
         lastMirrorArtworkKey = key;
         return lastMirrorArtwork;
+    }
+
+    /**
+     * Detect in-place changes to a reused WYN warning bitmap.
+     * Hash every pixel because warning images are small and updates are infrequent.
+     */
+    private static int bitmapContentSignature(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) return 0;
+        try {
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            if (width <= 0 || height <= 0) return 0;
+            int[] pixels = new int[width * height];
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+            int result = 31 * width + height;
+            return 31 * result + Arrays.hashCode(pixels);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not calculate WYN artwork content signature", error);
+            // Fail safe: force a fresh artwork composition instead of trusting stale cache.
+            return System.identityHashCode(bitmap) ^ (int) SystemClock.elapsedRealtime();
+        }
     }
 
     private PlaybackState buildMirrorPlaybackState(boolean playing, long position, long duration) {
