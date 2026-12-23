@@ -20,6 +20,7 @@ import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import java.util.List;
+import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -809,8 +810,9 @@ public final class MediaSessionBridge extends NotificationListenerService {
         int overlay = getWynMediaOverlayPercent();
         int x = getWynMediaOverlayXPercent();
         int y = getWynMediaOverlayYPercent();
+        int warningContent = bitmapContentSignature(warning);
         String key = System.identityHashCode(media) + "|" + System.identityHashCode(warning)
-                + "|" + overlay + "|" + x + "|" + y;
+                + "|" + warningContent + "|" + overlay + "|" + x + "|" + y;
         if (key.equals(lastMirrorArtworkKey)) return lastMirrorArtwork;
         Bitmap composed = WynWarningStore.composeMediaArtwork(media, overlay, x, y);
         Bitmap replacement = safeMirrorArtwork(composed);
@@ -822,6 +824,22 @@ public final class MediaSessionBridge extends NotificationListenerService {
         lastMirrorArtwork = replacement;
         lastMirrorArtworkKey = key;
         return lastMirrorArtwork;
+    }
+
+    private static int bitmapContentSignature(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) return 0;
+        try {
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            if (width <= 0 || height <= 0) return 0;
+            int[] pixels = new int[width * height];
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+            int result = 31 * width + height;
+            return 31 * result + Arrays.hashCode(pixels);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not calculate WYN artwork content signature", error);
+            return System.identityHashCode(bitmap);
+        }
     }
 
     private PlaybackState buildMirrorPlaybackState(boolean playing, long position, long duration) {
