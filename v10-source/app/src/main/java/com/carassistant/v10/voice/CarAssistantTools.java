@@ -67,44 +67,61 @@ public final class CarAssistantTools {
         return tools;
     }
 
+    public Result openApp(String app, VoiceCommandParser.TargetScreen target) {
+        String requested = app == null ? "" : app.trim();
+        if (requested.isEmpty()) return failure("Thiếu tên ứng dụng.");
+        String opened = host.openApp(requested, target == null
+                ? VoiceCommandParser.TargetScreen.AUTO : target);
+        return opened == null ? failure("Không tìm thấy ứng dụng " + requested + ".")
+                : success("Đang mở " + opened + ".", object("app", opened));
+    }
+
+    public Result home() {
+        host.goHome();
+        return success("Đã về màn hình chính.", object());
+    }
+
+    public Result showApps() {
+        host.showAppPicker();
+        return success("Đã mở danh sách ứng dụng.", object());
+    }
+
+    public Result expandPane(boolean left) {
+        String expanded = host.expandPane(left);
+        return expanded == null ? failure("Vùng màn hình chưa có ứng dụng.")
+                : success("Đang phóng to " + expanded + ".", object("app", expanded));
+    }
+
+    public Result openTask(String category, String query, String provider,
+                           VoiceCommandParser.TargetScreen target) {
+        String selectedCategory = category == null ? "" : category.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!("navigation".equals(selectedCategory) || "nearby".equals(selectedCategory)
+                || "music".equals(selectedCategory) || "video".equals(selectedCategory)
+                || "tv".equals(selectedCategory))) return failure("Danh mục không được hỗ trợ.");
+        String opened = host.openVoiceTask(selectedCategory, query == null ? "" : query,
+                provider == null ? "" : provider,
+                target == null ? VoiceCommandParser.TargetScreen.AUTO : target);
+        return opened == null ? failure("Không tìm thấy ứng dụng phù hợp.")
+                : success("Đang mở " + opened + ".", object("app", opened, "category", selectedCategory));
+    }
+
     /** Execute only allow-listed tools. Unknown names never fall through to arbitrary intents. */
     public Result execute(String name, JSONObject args) {
         JSONObject input = args == null ? new JSONObject() : args;
         try {
-            if ("car_open_app".equals(name)) {
-                String app = input.optString("app", "").trim();
-                if (app.isEmpty()) return failure("Thiếu tên ứng dụng.");
-                String opened = host.openApp(app, parseTarget(input.optString("target", "auto")));
-                return opened == null ? failure("Không tìm thấy ứng dụng " + app + ".")
-                        : success("Đang mở " + opened + ".", object("app", opened));
-            }
-            if ("car_home".equals(name)) {
-                host.goHome();
-                return success("Đã về màn hình chính.", object());
-            }
-            if ("car_show_apps".equals(name)) {
-                host.showAppPicker();
-                return success("Đã mở danh sách ứng dụng.", object());
-            }
+            if ("car_open_app".equals(name))
+                return openApp(input.optString("app", ""), parseTarget(input.optString("target", "auto")));
+            if ("car_home".equals(name)) return home();
+            if ("car_show_apps".equals(name)) return showApps();
             if ("car_expand_pane".equals(name)) {
                 String pane = input.optString("pane", "").trim().toLowerCase(java.util.Locale.ROOT);
                 if (!"left".equals(pane) && !"right".equals(pane))
                     return failure("pane phải là left hoặc right.");
-                String expanded = host.expandPane("left".equals(pane));
-                return expanded == null ? failure("Vùng màn hình chưa có ứng dụng.")
-                        : success("Đang phóng to " + expanded + ".", object("app", expanded));
+                return expandPane("left".equals(pane));
             }
-            if ("car_open_task".equals(name)) {
-                String category = input.optString("category", "").trim().toLowerCase(java.util.Locale.ROOT);
-                if (!("navigation".equals(category) || "nearby".equals(category)
-                        || "music".equals(category) || "video".equals(category) || "tv".equals(category)))
-                    return failure("Danh mục không được hỗ trợ.");
-                String opened = host.openVoiceTask(category, input.optString("query", ""),
-                        input.optString("provider", ""),
-                        parseTarget(input.optString("target", "auto")));
-                return opened == null ? failure("Không tìm thấy ứng dụng phù hợp.")
-                        : success("Đang mở " + opened + ".", object("app", opened, "category", category));
-            }
+            if ("car_open_task".equals(name))
+                return openTask(input.optString("category", ""), input.optString("query", ""),
+                        input.optString("provider", ""), parseTarget(input.optString("target", "auto")));
             if (name != null && name.startsWith("media_")) return executeMedia(name);
             return failure("Công cụ không tồn tại hoặc không được phép.");
         } catch (RuntimeException error) {
