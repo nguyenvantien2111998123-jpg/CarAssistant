@@ -12,6 +12,8 @@ public final class CarAssistantInputBridge {
     private final RootShellSession rootShell =
             new RootShellSession();
 
+    private volatile boolean destroyed;
+
     public CarAssistantInputBridge(
             V10ProjectionSession session) {
 
@@ -58,9 +60,11 @@ public final class CarAssistantInputBridge {
 
     private void run(String command) {
 
+        if (destroyed) return;
         RootShellSession.EXEC.execute(
                 () -> {
 
+                    if (destroyed) return;
                     try {
 
                         rootShell.run(
@@ -78,6 +82,10 @@ public final class CarAssistantInputBridge {
     }
 
     public void destroy() {
-        // Lifecycle is controlled by V2C.
+        if (destroyed) return;
+        destroyed = true;
+        // Close after already queued input commands have drained. This avoids
+        // leaving one persistent `su` process alive for every keyboard bridge.
+        RootShellSession.EXEC.execute(rootShell::destroy);
     }
 }
