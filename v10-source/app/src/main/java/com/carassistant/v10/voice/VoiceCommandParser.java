@@ -8,6 +8,7 @@ public final class VoiceCommandParser {
     public enum Type {
         OPEN_APP, SHOW_APPS, HOME, CANCEL, EXPAND_PANE,
         NAVIGATE, SEARCH_NEARBY, PLAY_MUSIC, PLAY_VIDEO, OPEN_TV,
+        MEDIA_TOGGLE, MEDIA_NEXT, MEDIA_PREVIOUS, MEDIA_SEEK_FORWARD, MEDIA_SEEK_BACKWARD, MEDIA_STATUS,
         UNKNOWN
     }
 
@@ -77,6 +78,29 @@ public final class VoiceCommandParser {
 
         if (matches(text, "huy", "huy lenh", "huy bo", "dung lai", "dung nghe", "bo qua", "thoi", "cancel", "dung")) {
             return command(target, Type.CANCEL, "");
+        }
+
+        if (matches(text, "tam dung nhac", "tam dung phat", "tam ngung nhac",
+                "tiep tuc phat", "phat tiep", "play pause", "pause music", "resume music")) {
+            return command(target, Type.MEDIA_TOGGLE, "");
+        }
+        if (matches(text, "bai tiep theo", "chuyen bai tiep", "qua bai tiep",
+                "nhac tiep theo", "next song", "skip song", "next track")) {
+            return command(target, Type.MEDIA_NEXT, "");
+        }
+        if (matches(text, "bai truoc", "quay lai bai truoc", "bai hat truoc",
+                "nhac truoc", "previous song", "previous track", "prev song")) {
+            return command(target, Type.MEDIA_PREVIOUS, "");
+        }
+        if (matches(text, "tua toi", "tua tien", "tua nhanh", "tua len", "seek forward")) {
+            return command(target, Type.MEDIA_SEEK_FORWARD, "");
+        }
+        if (matches(text, "tua lui", "tua nguoc", "tua ve truoc", "seek backward", "rewind")) {
+            return command(target, Type.MEDIA_SEEK_BACKWARD, "");
+        }
+        if (matches(text, "dang phat bai gi", "dang nghe bai gi", "bai hat gi dang phat",
+                "nhac dang phat", "trang thai nhac", "what is playing", "current song")) {
+            return command(target, Type.MEDIA_STATUS, "");
         }
         if (matches(text, "mo danh sach ung dung", "hien danh sach ung dung",
                 "danh sach ung dung", "mo app chon", "app chon", "hien app",
