@@ -8,7 +8,7 @@ public final class VoiceCommandParser {
     public enum Type {
         OPEN_APP, SHOW_APPS, HOME, CANCEL, EXPAND_PANE,
         NAVIGATE, SEARCH_NEARBY, PLAY_MUSIC, PLAY_VIDEO, OPEN_TV,
-        MEDIA_TOGGLE, MEDIA_NEXT, MEDIA_PREVIOUS, MEDIA_SEEK_FORWARD, MEDIA_SEEK_BACKWARD, MEDIA_STATUS,
+        MEDIA_PLAY, MEDIA_PAUSE, MEDIA_TOGGLE, MEDIA_NEXT, MEDIA_PREVIOUS, MEDIA_SEEK_FORWARD, MEDIA_SEEK_BACKWARD, MEDIA_STATUS,
         UNKNOWN
     }
 
@@ -80,8 +80,13 @@ public final class VoiceCommandParser {
             return command(target, Type.CANCEL, "");
         }
 
-        if (matches(text, "tam dung nhac", "tam dung phat", "tam ngung nhac",
-                "tiep tuc phat", "phat tiep", "play pause", "pause music", "resume music")) {
+        if (matches(text, "tam dung nhac", "tam dung phat", "tam ngung nhac", "pause music")) {
+            return command(target, Type.MEDIA_PAUSE, "");
+        }
+        if (matches(text, "tiep tuc phat", "phat tiep", "resume music", "play music")) {
+            return command(target, Type.MEDIA_PLAY, "");
+        }
+        if (matches(text, "play pause", "phat hoac tam dung")) {
             return command(target, Type.MEDIA_TOGGLE, "");
         }
         if (matches(text, "bai tiep theo", "chuyen bai tiep", "qua bai tiep",
