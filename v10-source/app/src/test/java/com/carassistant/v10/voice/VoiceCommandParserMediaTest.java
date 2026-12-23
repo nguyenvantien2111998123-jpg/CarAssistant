@@ -7,6 +7,16 @@ public final class VoiceCommandParserMediaTest {
     private final VoiceCommandParser parser = new VoiceCommandParser();
 
     @Test
+    public void parsesMediaTransportCommandsForCarTools() {
+        assertEquals(VoiceCommandParser.Type.MEDIA_TOGGLE, parser.parse("Tạm dừng nhạc").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_NEXT, parser.parse("Chuyển bài tiếp").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_PREVIOUS, parser.parse("Bài trước").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_SEEK_FORWARD, parser.parse("Tua tới").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_SEEK_BACKWARD, parser.parse("Tua lùi").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_STATUS, parser.parse("Đang phát bài gì").type);
+    }
+
+    @Test
     public void parsesMusicSearchWithExplicitYoutubeProvider() {
         VoiceCommandParser.Command command = parser.parse("Mở nhạc Sơn Tùng trên YouTube");
         assertEquals(VoiceCommandParser.Type.PLAY_MUSIC, command.type);
