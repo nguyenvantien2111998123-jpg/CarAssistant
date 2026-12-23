@@ -60,6 +60,7 @@ public final class CarAssistantKeyboardController {
             new RootShellSession();
 
     private boolean started;
+    private boolean destroyed;
 
     private final Runnable poller =
             new Runnable() {
@@ -175,7 +176,7 @@ public final class CarAssistantKeyboardController {
 
     public void start() {
 
-        if (started) {
+        if (destroyed || started) {
             return;
         }
 
@@ -190,12 +191,20 @@ public final class CarAssistantKeyboardController {
 
     public void stop() {
 
+        if (destroyed) return;
+        destroyed = true;
         started = false;
 
         handler.removeCallbacks(
                 poller);
 
         keyboard.hide();
+        if (backgroundBridge != null) backgroundBridge.destroy();
+        if (rightPaneBridge != null) rightPaneBridge.destroy();
+        if (appBridge != null) appBridge.destroy();
+        // The IME poll owns a separate persistent shell; close it after any
+        // in-flight poll on the shared executor has completed.
+        RootShellSession.EXEC.execute(stateShell::destroy);
     }
 
     /** Prefer the pane most recently touched when forwarding keyboard input. */
