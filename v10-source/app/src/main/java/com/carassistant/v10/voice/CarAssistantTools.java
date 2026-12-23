@@ -48,6 +48,10 @@ public final class CarAssistantTools {
                 schema(new String[]{"pane"}, new String[]{"pane"})));
         tools.put(definition("car_open_task", "Open a navigation, music, video or TV task.",
                 schema(new String[]{"category", "query", "provider", "target"}, new String[]{"category"})));
+        tools.put(definition("media_play", "Resume the selected real media session.",
+                schema(new String[]{}, new String[]{})));
+        tools.put(definition("media_pause", "Pause the selected real media session.",
+                schema(new String[]{}, new String[]{})));
         tools.put(definition("media_toggle", "Toggle play or pause on the selected real media session.",
                 schema(new String[]{}, new String[]{})));
         tools.put(definition("media_next", "Skip to the next item in the selected media session.",
@@ -124,6 +128,12 @@ public final class CarAssistantTools {
         if (snapshot.packageName == null || snapshot.packageName.isEmpty())
             return failure("Chưa có phiên phát media đang hoạt động.");
         switch (name) {
+            case "media_play":
+                MediaSessionBridge.play();
+                return success("Đã gửi lệnh tiếp tục phát.", object("source", snapshot.packageName));
+            case "media_pause":
+                MediaSessionBridge.pause();
+                return success("Đã gửi lệnh tạm dừng.", object("source", snapshot.packageName));
             case "media_toggle":
                 MediaSessionBridge.togglePlayPause();
                 return success("Đã gửi lệnh phát hoặc tạm dừng.", object("source", snapshot.packageName));
