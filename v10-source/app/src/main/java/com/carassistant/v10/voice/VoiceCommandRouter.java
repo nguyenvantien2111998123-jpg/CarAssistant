@@ -78,6 +78,10 @@ public final class VoiceCommandRouter {
                 return openCategory(command, "video", "Đang mở ứng dụng video");
             case OPEN_TV:
                 return openCategory(command, "tv", "Đang mở ứng dụng TV");
+            case MEDIA_PLAY:
+                return fromTool("media_play");
+            case MEDIA_PAUSE:
+                return fromTool("media_pause");
             case MEDIA_TOGGLE:
                 return fromTool("media_toggle");
             case MEDIA_NEXT:
