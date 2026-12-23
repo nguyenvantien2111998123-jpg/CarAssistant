@@ -63,10 +63,9 @@ public final class VoiceCommandRouter {
         VoiceCommandParser.Command command = parser.parse(transcript);
         switch (command.type) {
             case OPEN_APP: {
-                String opened = host.openApp(command.argument, command.targetScreen);
-                if (opened == null) return new Result(true,
-                        "Tôi chưa tìm thấy ứng dụng " + command.argument + ".", false);
-                return new Result(true, "Đang mở " + opened + ".", false);
+                CarAssistantTools.Result action = tools.openApp(command.argument, command.targetScreen);
+                return new Result(action.success, action.success ? action.message
+                        : "Tôi chưa tìm thấy ứng dụng " + command.argument + ".", false);
             }
             case NAVIGATE:
                 return openCategory(command, "navigation", "Đang mở bản đồ");
@@ -95,18 +94,18 @@ public final class VoiceCommandRouter {
             case MEDIA_STATUS:
                 return fromTool("media_status");
             case SHOW_APPS:
-                host.showAppPicker();
-                return new Result(true, "Đây là danh sách ứng dụng.", false);
+                return fromTool("car_show_apps");
             case HOME:
-                host.goHome();
-                return new Result(true, "Đã về màn hình chính.", false);
+                return fromTool("car_home");
             case CANCEL:
                 return new Result(true, "Đã hủy lệnh.", true);
             case EXPAND_PANE: {
-                String expanded = host.expandPane(command.targetScreen == VoiceCommandParser.TargetScreen.LEFT);
-                return new Result(expanded != null, expanded == null
-                        ? "Vùng màn hình đó chưa có ứng dụng để phóng to."
-                        : "Đang phóng to " + expanded + " lên toàn màn hình.", false);
+                CarAssistantTools.Result action = tools.expandPane(
+                        command.targetScreen == VoiceCommandParser.TargetScreen.LEFT);
+                String expanded = action.data.optString("app", "");
+                return new Result(action.success, action.success
+                        ? "Đang phóng to " + expanded + " lên toàn màn hình."
+                        : "Vùng màn hình đó chưa có ứng dụng để phóng to.", false);
             }
             case UNKNOWN:
             default:
@@ -125,7 +124,9 @@ public final class VoiceCommandRouter {
     }
 
     private Result openCategory(VoiceCommandParser.Command command, String category, String prefix) {
-        String opened = host.openVoiceTask(category, command.argument, command.provider, command.targetScreen);
+        CarAssistantTools.Result action = tools.openTask(category, command.argument,
+                command.provider, command.targetScreen);
+        String opened = action.success ? action.data.optString("app", "") : null;
         if (opened == null) {
             String categoryName = ("navigation".equals(category) || "nearby".equals(category)) ? "bản đồ"
                     : category.equals("music") ? "ứng dụng nhạc"
