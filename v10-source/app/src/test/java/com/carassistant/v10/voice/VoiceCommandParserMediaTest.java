@@ -8,7 +8,9 @@ public final class VoiceCommandParserMediaTest {
 
     @Test
     public void parsesMediaTransportCommandsForCarTools() {
-        assertEquals(VoiceCommandParser.Type.MEDIA_TOGGLE, parser.parse("Tạm dừng nhạc").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_PAUSE, parser.parse("Tạm dừng nhạc").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_PLAY, parser.parse("Tiếp tục phát").type);
+        assertEquals(VoiceCommandParser.Type.MEDIA_TOGGLE, parser.parse("Phát hoặc tạm dừng").type);
         assertEquals(VoiceCommandParser.Type.MEDIA_NEXT, parser.parse("Chuyển bài tiếp").type);
         assertEquals(VoiceCommandParser.Type.MEDIA_PREVIOUS, parser.parse("Bài trước").type);
         assertEquals(VoiceCommandParser.Type.MEDIA_SEEK_FORWARD, parser.parse("Tua tới").type);
