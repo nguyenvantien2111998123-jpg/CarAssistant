@@ -97,6 +97,12 @@ toggle = '''        Toggle(stringResource(R.string.cert_auto_update_title), stri
 if toggle not in ui:
     raise SystemExit("Could not locate AARE automatic certificate-update toggle")
 ui = ui.replace(toggle, '        Text("Tự động cập nhật chứng chỉ Google đã tắt trong bản CarAsistant.")')
+import_button = '            TextButton(onClick = { certPicker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.cert_action_import)) }'
+if import_button not in ui:
+    raise SystemExit("Could not locate manual certificate/key import button")
+ui = ui.replace(import_button, '')
+if "certPicker.launch(arrayOf" in ui:
+    raise SystemExit("A manual certificate/private-key import action remains in the phone UI")
 ui = ui.replace(
     '/** The Google-issued certificate expires soon or has expired (see CertificateUpdates): tap to download a newer one. */',
     '/** Certificate-expiry notice only. CarAsistant does not download third-party phone private keys. */'
