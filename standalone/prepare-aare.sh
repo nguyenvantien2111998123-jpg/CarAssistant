@@ -228,14 +228,7 @@ st = settings_file.read_text()
 st = st.replace('get() = prefs.getBoolean(WIRELESS_KEY, true)', 'get() = prefs.getBoolean(WIRELESS_KEY, false)')
 settings_file.write_text(st)
 
-# Disable upstream update network calls in this sideloaded build.
-gradle_file = app / "build.gradle.kts"
-g = gradle_file.read_text()
-old = 'buildConfigField("boolean", "UPDATE_CHECK", (providers.gradleProperty("aare.updateCheck").orNull != "false").toString())'
-if old not in g:
-    raise SystemExit("Update-check buildConfig declaration not found")
-g = g.replace(old, 'buildConfigField("boolean", "UPDATE_CHECK", "false")')
-gradle_file.write_text(g)
+# UPDATE_CHECK is already disabled idempotently in the replacements map above.
 
 print("Prepared CarAsistant Standalone 0.4.3: safe first launch, no automatic service/capture startup, no Shizuku provider.")
 
