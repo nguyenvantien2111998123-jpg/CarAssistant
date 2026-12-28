@@ -10,7 +10,7 @@ CarAsistant Standalone is the independent phone-side Android Auto Projection app
 - Normal operation uses an ordinary app install: no root, Magisk, LSPosed/Xposed, Shizuku, privileged install, hidden-API bypass, system hooks or integrity spoofing.
 - Banking apps are not hooked, modified, automated or repackaged. Keep AARE's **Phone screen** option off; do not mirror banking screens to the car.
 - Optional Shizuku/root audio methods are not part of the test path. Use Android's normal screen-capture audio consent where supported; no Shizuku setup is needed.
-- The no-elevation build removes the root controls from the phone UI and disables Shizuku/root probing. The older USB diagnostic shell under `standalone/app/` is not the runtime. The build maps `:app` and `:aap` directly to the pinned upstream AARE modules.
+- The no-elevation build removes the root controls from the phone UI and disables Shizuku/root probing. It preserves AARE’s original Application startup lifecycle; Android per-app language settings replace the custom attachBaseContext override. The older USB diagnostic shell under `standalone/app/` is not the runtime. The build maps `:app` and `:aap` directly to the pinned upstream AARE modules.
 
 ## Runtime
 
@@ -19,7 +19,7 @@ CarAsistant Standalone is the independent phone-side Android Auto Projection app
 - Negotiated display, H.264 projection, touch and steering/key input.
 - Car dashboard, supported Car App Library apps, media browser and real Android MediaSession integration.
 - Notification, navigation-notification and voice/TTS surfaces.
-- Vietnamese locale forced at application startup for China-ROM devices.
+- Vietnamese and English are declared as Android per-app languages. On Android 13+, select Vietnamese in Settings > Apps > CarAsistant > Language. The upstream AARE Application lifecycle is preserved; no custom attachBaseContext locale wrapper is injected.
 
 The app is built from AARE commit `d5236144d34473a7008deed94bc7c69159aaae68` (upstream main as of 2026-12-22), pinned as a Git submodule. The 64 upstream commits after the previous pin were reviewed for changes in USB lifecycle, audio capture, video setup and car UI before advancing the pin. The workflow runs AAP and Android app tests before producing the APK.
 
