@@ -10,7 +10,7 @@ CarAsistant Standalone is the independent phone-side Android Auto Projection app
 - Normal operation uses an ordinary app install: no root, Magisk, LSPosed/Xposed, Shizuku, privileged install, hidden-API bypass, system hooks or integrity spoofing.
 - Banking apps are not hooked, modified, automated or repackaged. Keep AARE's **Phone screen** option off; do not mirror banking screens to the car.
 - Optional Shizuku/root audio methods are not part of the test path. Use Android's normal screen-capture audio consent where supported; no Shizuku setup is needed.
-- The older USB diagnostic shell under `standalone/app/` is not the runtime. The build maps `:app` and `:aap` directly to the pinned upstream AARE modules.
+- The no-elevation build removes the root controls from the phone UI and disables Shizuku/root probing. The older USB diagnostic shell under `standalone/app/` is not the runtime. The build maps `:app` and `:aap` directly to the pinned upstream AARE modules.
 
 ## Runtime
 
@@ -25,7 +25,7 @@ The app is built from AARE commit `d5236144d34473a7008deed94bc7c69159aaae68` (up
 
 ## Important compatibility limits
 
-1. AARE's self-signed phone identity works only when the receiver accepts it. Some factory head units require an authorized Google/OEM certificate. CarAsistant does not extract, bundle, redistribute or bypass private Google/OEM keys. If the BR-V rejects the phone certificate, stop and use the exported diagnostic result to identify the rejection.
+1. AARE's self-signed phone identity works only when the receiver accepts it. Some factory head units require an authorized Google/OEM certificate. CarAsistant does not extract, bundle, redistribute or bypass private Google/OEM keys. If the BR-V rejects the phone certificate, stop and save the connection log from Advanced > Connection log. CarAsistant does not download, extract, bundle or import Google/OEM private keys.
 2. AARE has no confirmed Honda BR-V result yet. A Honda CR-V report is not a substitute for testing this head unit.
 3. On an unrooted phone, car audio uses Android's screen-capture playback path. It captures only eligible app audio; an app may opt out. It does not provide Android Auto's privileged split media/navigation routing, and the phone speaker may continue playing.
 4. Apps that require Google's private Android Auto host interface or signature permissions cannot run as native car apps without privileged modifications. Their notifications or supported media controls may still be available.
