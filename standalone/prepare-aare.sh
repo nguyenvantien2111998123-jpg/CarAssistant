@@ -93,7 +93,7 @@ resume_block = """    override fun onResume() {
 """
 if resume_block not in ui:
     raise SystemExit("Could not locate Activity update hook")
-ui = ui.replace(resume_block, "    // Standalone: no background update/network work on launcher resume.\\n")
+ui = ui.replace(resume_block, "")
 ui = ui.replace(
     '.clickable { ctx.startService(Intent(ctx, ProjectionService::class.java).setAction(ProjectionService.ACTION_DOWNLOAD_CERT)) }',
     ''
