@@ -63,12 +63,18 @@ for locale in ("values", "values-vi"):
         s = s.replace('AARE là gì, các liên kết của dự án và những ai đã giúp xây dựng nó',
                       'Thông tin CarAsistant Standalone và nền tảng mã nguồn mở AARE')
         s = s.replace('cài đặt Âm thanh xe hơi của AARE', 'cài đặt Âm thanh xe hơi của CarAsistant')
+        s = s.replace(
+            '<string name="cert_expiry_banner_subtitle">Những xe chỉ chấp nhận chứng chỉ đó sẽ từ chối AARE. Nhấn để tải xuống chứng chỉ mới hơn.</string>',
+            '<string name="cert_expiry_banner_subtitle">Một số đầu xe có thể từ chối phiên kết nối khi chứng chỉ đã hết hạn. CarAsistant không tải hoặc nhập khóa riêng Google/OEM.</string>')
     else:
         s = s.replace(
             '<string name="about_text">AARE is an open-source reimplementation of the phone side of Android Auto: it speaks the Android Auto projection protocol directly to the car\'s head unit, draws the car screen itself, and runs navigation, media and messaging apps without needing Google Play Services.</string>',
             '<string name="about_text">CarAsistant Standalone is an independent car-projection app built on the open-source AARE AAP platform. It does not require Android Auto or Google Play Services on the phone. AARE copyright and GPL-3.0-or-later notices are preserved.</string>')
         s = s.replace('What AARE is, the project links, and who helped build it',
                       'CarAsistant Standalone and its open-source AARE foundation')
+        s = s.replace(
+            '<string name="cert_expiry_banner_subtitle">Cars that only accept it will refuse AARE. Tap to download a newer one.</string>',
+            '<string name="cert_expiry_banner_subtitle">Some head units may refuse the session after this certificate expires. CarAsistant does not download or import Google/OEM private keys.</string>')
     strings.write_text(s)
 
 
@@ -95,6 +101,14 @@ ui = ui.replace(
     '/** The Google-issued certificate expires soon or has expired (see CertificateUpdates): tap to download a newer one. */',
     '/** Certificate-expiry notice only. CarAsistant does not download third-party phone private keys. */'
 )
+# The certificate-expiry banner is informational only. Never trigger the upstream
+# downloader: it fetches a Google Android Auto private key from a third-party mirror.
+banner_action = '.clickable { ctx.startService(Intent(ctx, ProjectionService::class.java).setAction(ProjectionService.ACTION_DOWNLOAD_CERT)) }'
+if banner_action not in ui:
+    raise SystemExit("Could not locate certificate-expiry download action")
+ui = ui.replace(banner_action, '')
+if "ACTION_DOWNLOAD_CERT" in ui:
+    raise SystemExit("A certificate download action remains reachable from the phone UI")
 main_activity.write_text(ui)
 
 projection_service = app / "src/main/java/net/prototux/aare/service/ProjectionService.kt"
@@ -203,6 +217,13 @@ if "CaptureConsentActivity.takeBackIfSilent(this" in ui:
 startup = 'LaunchedEffect(Unit) { ProjectionService.startIdleIfEnabled(ctx); ProjectionService.probeUsb(ctx); ProjectionService.probeWireless(ctx); CertificateUpdates.refresh(ctx) }'
 if startup in ui:
     raise SystemExit("Automatic projection probing remains on Home startup")
+main_activity.write_text(ui)
+
+# Remove the root-control card from the user-facing settings entirely.
+root_card = '                            item { RootCard(settings) }'
+if root_card not in ui:
+    raise SystemExit("Could not locate root settings card")
+ui = ui.replace(root_card, '                            // Root controls are not part of the no-elevation build.')
 main_activity.write_text(ui)
 
 # No Shizuku provider is registered in the no-elevation APK.
