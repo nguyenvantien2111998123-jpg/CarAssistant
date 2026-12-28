@@ -5,7 +5,7 @@
 
 ## 1. Cài ứng dụng
 
-1. Tải APK CarAsistant Standalone 0.4.1 từ bản build GitHub Actions mới nhất.
+1. Tải APK CarAsistant Standalone 0.4.3 từ bản build GitHub Actions mới nhất.
 2. Cài như ứng dụng Android thông thường và mở CarAsistant một lần.
 3. Nếu Android báo xung đột chữ ký, chỉ gỡ bản thử nghiệm **CarAsistant Standalone** cũ rồi cài lại. Không gỡ CarAsistant V10 hoặc ứng dụng ngân hàng.
 4. Giao diện được ép sang tiếng Việt, không phụ thuộc ngôn ngữ hệ thống HyperOS.
@@ -40,7 +40,7 @@ Thử khi xe đang đỗ:
 2. Chờ đầu xe chuyển điện thoại sang chế độ USB AOA. Nếu Android hỏi mở CarAsistant, chọn CarAsistant.
 3. Nếu cần, mở CarAsistant trên điện thoại để xem trạng thái kết nối.
 4. Khi đầu xe gửi chứng chỉ lần đầu, ứng dụng sẽ yêu cầu xác nhận tin cậy. Chỉ xác nhận khi đang kết nối trực tiếp với màn hình Honda BR-V và đã kiểm tra dấu vân tay được hiển thị.
-5. Nếu trạng thái báo đầu xe từ chối chứng chỉ điện thoại tự ký, dừng kiểm tra và xuất nhật ký. Không chọn tải hoặc nhập khóa riêng Android Auto/Google để vượt qua bước xác thực.
+5. Nếu trạng thái báo đầu xe từ chối chứng chỉ điện thoại tự ký, dừng kiểm tra và lưu nhật ký kết nối. CarAsistant không tải, trích xuất, đóng gói hoặc nhập khóa riêng Android Auto/Google/OEM để vượt qua bước xác thực.
 
 Không bật kết nối không dây trong lần thử đầu. Chỉ bật sau khi USB, hình ảnh và thao tác cảm ứng đã hoạt động ổn định.
 
@@ -80,6 +80,10 @@ Giới hạn cần biết:
 | 7. Media và âm thanh | Điều khiển MediaSession, âm thanh ra loa xe | Kiểm tra quyền thu phát lại và chính sách của ứng dụng nguồn |
 | 8. Kết nối dài | Tự khôi phục sau rút/cắm USB; chạy 30–60 phút | Xuất nhật ký trong ứng dụng |
 
-Nếu có lỗi, dùng nút **Xuất nhật ký chẩn đoán** trong ứng dụng. Không cần tự thu logcat.
+Nếu có lỗi:
+1. Mở **Nâng cao > Nhật ký kết nối**.
+2. Bật **Ghi nhật ký giao thức chi tiết** trước khi thử kết nối lại.
+3. Sau lần thử, quay lại mục này và nhấn **Lưu** để lưu tệp nhật ký.
+Không cần tự thu logcat.
 
 **Lưu ý:** USB được nhận diện, hộp thoại cấp quyền xuất hiện hoặc build APK thành công không đồng nghĩa màn hình Honda BR-V đã chấp nhận AAP. Chỉ xác nhận hoạt động sau khi hoàn thành các mốc trên.
