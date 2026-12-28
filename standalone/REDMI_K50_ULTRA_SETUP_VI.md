@@ -5,10 +5,10 @@
 
 ## 1. Cài ứng dụng
 
-1. Tải APK CarAsistant Standalone 0.4.4 từ bản build GitHub Actions mới nhất.
+1. Tải APK CarAsistant Standalone 0.4.5 từ bản build GitHub Actions mới nhất.
 2. Cài như ứng dụng Android thông thường và mở CarAsistant một lần.
 3. Nếu Android báo xung đột chữ ký, chỉ gỡ bản thử nghiệm **CarAsistant Standalone** cũ rồi cài lại. Không gỡ CarAsistant V10 hoặc ứng dụng ngân hàng.
-4. Giao diện được ép sang tiếng Việt, không phụ thuộc ngôn ngữ hệ thống HyperOS.
+4. Để đặt giao diện tiếng Việt: vào Cài đặt HyperOS > Ứng dụng > Quản lý ứng dụng > CarAsistant > Ngôn ngữ ứng dụng (App language) > Tiếng Việt. Nếu HyperOS ẩn mục này, tạm chuyển ngôn ngữ hệ thống sang Tiếng Việt.
 
 ## 2. Gỡ hạn chế chạy nền của HyperOS
 
