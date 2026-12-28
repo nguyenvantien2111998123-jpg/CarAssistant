@@ -38,11 +38,11 @@ m = manifest.read_text()
 needle = '        android:allowBackup="false"'
 if needle not in m:
     raise SystemExit("Could not locate application manifest attributes")
-m = m.replace(needle, '        android:localeConfig="@xml/locales_config"\\n' + needle)
+m = m.replace(needle, '        android:localeConfig="@xml/locales_config"\n' + needle)
 manifest.write_text(m)
 locale_config = app / "src/main/res/xml/locales_config.xml"
 locale_config.parent.mkdir(parents=True, exist_ok=True)
-locale_config.write_text('<?xml version="1.0" encoding="utf-8"?>\\n<locale-config xmlns:android="http://schemas.android.com/apk/res/android">\\n    <locale android:name="vi" />\\n    <locale android:name="en" />\\n</locale-config>\\n')
+locale_config.write_text('<?xml version="1.0" encoding="utf-8"?>\n<locale-config xmlns:android="http://schemas.android.com/apk/res/android">\n    <locale android:name="vi" />\n    <locale android:name="en" />\n</locale-config>\n')
 for locale in ("values", "values-vi"):
     strings = app / "src/main/res" / locale / "strings.xml"
     s = strings.read_text()
