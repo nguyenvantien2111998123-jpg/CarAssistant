@@ -14,14 +14,18 @@ build = app / "build.gradle.kts"
 s = build.read_text()
 replacements = {
     'applicationId = "net.prototux.aare"': 'applicationId = "com.carassistant.standalone"',
-    'versionCode = 10600': 'versionCode = 403',
-    'versionName = "1.6.0"': 'versionName = "0.4.3"',
+    'versionCode = 10600': 'versionCode = 404',
+    'versionName = "1.6.0"': 'versionName = "0.4.4"',
     '(providers.gradleProperty("aare.updateCheck").orNull != "false").toString()': '"false"',
 }
 for old, new in replacements.items():
     if old not in s and new not in s:
         raise SystemExit(f"Expected AARE build setting not found: {old}")
     s = s.replace(old, new)
+# Build against the pinned SDK, but target the Redmi K50 Ultra stable Android 15 API.
+s = s.replace("targetSdk = 37", "targetSdk = 35")
+if "targetSdk = 37" in s:
+    raise SystemExit("Could not lower target SDK for Android 15 compatibility")
 build.write_text(s)
 
 # Force Vietnamese even when the China ROM's system language is Chinese.
@@ -81,6 +85,15 @@ for locale in ("values", "values-vi"):
 # CarAsistant does not download or auto-update extracted Google phone private keys.
 main_activity = app / "src/main/java/net/prototux/aare/ui/MainActivity.kt"
 ui = main_activity.read_text()
+# Do not perform network/update work from Activity resume in the standalone launcher.
+resume_block = """    override fun onResume() {
+        super.onResume()
+        UpdateChecker.refresh(this)
+    }
+"""
+if resume_block not in ui:
+    raise SystemExit("Could not locate Activity update hook")
+ui = ui.replace(resume_block, "    // Standalone: no background update/network work on launcher resume.\\n")
 ui = ui.replace(
     '.clickable { ctx.startService(Intent(ctx, ProjectionService::class.java).setAction(ProjectionService.ACTION_DOWNLOAD_CERT)) }',
     ''
@@ -254,7 +267,7 @@ settings_file.write_text(st)
 
 # UPDATE_CHECK is already disabled idempotently in the replacements map above.
 
-print("Prepared CarAsistant Standalone 0.4.3: safe first launch, no automatic service/capture startup, no Shizuku provider.")
+print("Prepared CarAsistant Standalone 0.4.4: safe first launch, no automatic service/capture startup, no Shizuku provider.")
 
 
 PY
