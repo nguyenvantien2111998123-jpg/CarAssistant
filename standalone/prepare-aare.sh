@@ -14,8 +14,8 @@ build = app / "build.gradle.kts"
 s = build.read_text()
 replacements = {
     'applicationId = "net.prototux.aare"': 'applicationId = "com.carassistant.standalone"',
-    'versionCode = 10600': 'versionCode = 404',
-    'versionName = "1.6.0"': 'versionName = "0.4.4"',
+    'versionCode = 10600': 'versionCode = 405',
+    'versionName = "1.6.0"': 'versionName = "0.4.5"',
     '(providers.gradleProperty("aare.updateCheck").orNull != "false").toString()': '"false"',
 }
 for old, new in replacements.items():
@@ -28,33 +28,21 @@ if "targetSdk = 37" in s:
     raise SystemExit("Could not lower target SDK for Android 15 compatibility")
 build.write_text(s)
 
-# Force Vietnamese even when the China ROM's system language is Chinese.
+# Keep AARE's original Application lifecycle; use Android per-app language instead.
 app_class = app / "src/main/java/net/prototux/aare/AareApp.kt"
 source = app_class.read_text()
-if "override fun attachBaseContext" not in source:
-    source = source.replace(
-        "import android.app.Application",
-        """import android.app.Application
-import android.content.Context
-import android.content.res.Configuration
-import java.util.Locale""",
-    )
-    source = source.replace(
-        "class AareApp : Application() {",
-        """class AareApp : Application() {
-    override fun attachBaseContext(base: Context) {
-        val locale = Locale("vi")
-        Locale.setDefault(locale)
-        val configuration = Configuration(base.resources.configuration)
-        configuration.setLocale(locale)
-        super.attachBaseContext(base.createConfigurationContext(configuration))
-    }
-""",
-    )
-app_class.write_text(source)
-if 'Locale("vi")' not in source:
-    raise SystemExit("Vietnamese locale patch was not applied")
-
+if "override fun attachBaseContext" in source:
+    raise SystemExit("Custom Application locale override must not be present")
+manifest = app / "src/main/AndroidManifest.xml"
+m = manifest.read_text()
+needle = '        android:allowBackup="false"'
+if needle not in m:
+    raise SystemExit("Could not locate application manifest attributes")
+m = m.replace(needle, '        android:localeConfig="@xml/locales_config"\\n' + needle)
+manifest.write_text(m)
+locale_config = app / "src/main/res/xml/locales_config.xml"
+locale_config.parent.mkdir(parents=True, exist_ok=True)
+locale_config.write_text('<?xml version="1.0" encoding="utf-8"?>\\n<locale-config xmlns:android="http://schemas.android.com/apk/res/android">\\n    <locale android:name="vi" />\\n    <locale android:name="en" />\\n</locale-config>\\n')
 for locale in ("values", "values-vi"):
     strings = app / "src/main/res" / locale / "strings.xml"
     s = strings.read_text()
@@ -267,7 +255,7 @@ settings_file.write_text(st)
 
 # UPDATE_CHECK is already disabled idempotently in the replacements map above.
 
-print("Prepared CarAsistant Standalone 0.4.4: safe first launch, no automatic service/capture startup, no Shizuku provider.")
+print("Prepared CarAsistant Standalone 0.4.5: safe first launch, no automatic service/capture startup, no Shizuku provider.")
 
 
 PY
