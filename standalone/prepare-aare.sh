@@ -104,11 +104,8 @@ ui = ui.replace(
 # The certificate-expiry banner is informational only. Never trigger the upstream
 # downloader: it fetches a Google Android Auto private key from a third-party mirror.
 banner_action = '.clickable { ctx.startService(Intent(ctx, ProjectionService::class.java).setAction(ProjectionService.ACTION_DOWNLOAD_CERT)) }'
-if banner_action not in ui:
-    raise SystemExit("Could not locate certificate-expiry download action")
-ui = ui.replace(banner_action, '')
-if "ACTION_DOWNLOAD_CERT" in ui:
-    raise SystemExit("A certificate download action remains reachable from the phone UI")
+if banner_action in ui or "ACTION_DOWNLOAD_CERT" in ui:
+    raise SystemExit("A certificate private-key download action remains reachable from the phone UI")
 main_activity.write_text(ui)
 
 projection_service = app / "src/main/java/net/prototux/aare/service/ProjectionService.kt"
